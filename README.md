@@ -128,15 +128,30 @@ python -m pip install -r requirements.txt
 python -m web
 ```
 
+Pe Windows/PowerShell, mediul se creează cu `python -m venv .venv` și se
+activează cu `.venv\Scripts\Activate.ps1`.
+
 Deschide **http://127.0.0.1:5000** în browser. Oprești serverul cu `Ctrl+C`.
 La prima pornire se creează `date/demo.db`, cu 24 de cărți și autori pentru
 demonstrație. Modificările de disponibilitate se păstrează între porniri.
 Datele demonstrative sunt separate de datele sintetice din benchmark.
 
-Interfața include căutare după titlu, filtre de disponibilitate, pagini de câte
-8 cărți, fișa cărții și operații de împrumut/returnare. Folosește momentan
-baseline-ul. Alte implementări se pot injecta în `web.app.create_app` prin
-`catalog_factory`, fără schimbarea paginilor HTML.
+Catalogul implicit folosește baseline-ul și include căutare după titlu sau
+autor, filtre de disponibilitate, pagini de câte 8 cărți, fișa cărții și
+operații de împrumut/returnare. Alte implementări se pot injecta în
+`web.app.create_app` prin `catalog_factory`, fără schimbarea paginilor HTML.
+
+Aplicația include și:
+
+- **Laborator comparativ** (`/laborator`): selectarea implementării, executarea
+  operațiilor și compararea rezultatelor, a timpului și a numărului de interogări
+  SQL. Datele sunt izolate pe sesiune și variantă, cu resetare și controlul cache-ului.
+- **Rezultate experimentale** (`/rezultate`): afișarea sumarizărilor CSV arhivate,
+  cu metricile și condițiile de măsurare disponibile.
+
+Comparațiile live folosesc copii ale datelor și nu modifică baza-sursă sau
+rezultatele arhivate. Duratele afișate măsoară operația în backend; analiza
+statistică se bazează pe rulările repetate ale benchmark-ului.
 
 Pentru o bază deja generată sau un alt port:
 
