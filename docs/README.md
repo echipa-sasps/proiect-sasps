@@ -3,13 +3,17 @@
 Pentru M2 continuăm catalogul existent și evaluăm mai bine pattern-urile și
 anti-pattern-urile. Împărțirea pornește de la contribuțiile M1, planul de pe
 `giulia` și activitățile anunțate în `Milestone1_ButacuDiana.pptx`.
-**Pilotul M1 există. Partea de cod a Dianei și componentele persoanei 2 sunt
-implementate; integrarea celorlalte componente și evaluarea comună M2 rămân
-de realizat.**
+**Pilotul M1 există. Părțile Dianei, persoanei 2 și persoanei 3 sunt
+implementate; extensiile Proxy-ului și evaluarea comună M2 a persoanei 4
+rămân de realizat.**
 Vezi [ce funcționează și cum verifici](verificare-diana-m2.md).
 
 Partea persoanei 2 are acum provider-ele de conexiuni și extensiile monolitice
 implementate: [verificare, măsurători și limite](verificare-raluca-m2.md).
+
+Persoana 3 a integrat conexiunile în Repository/Facade, căutarea după autor,
+scenariile concurente și Radon:
+[verificare și comenzi de reproducere](verificare-stefan-m2.md).
 
 ## Împărțirea pe persoane
 

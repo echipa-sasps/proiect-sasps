@@ -4,11 +4,15 @@
 existentă și să evaluezi comportamentul simultan și costul organizării codului.
 Continui partea de Repository, Facade și separare a responsabilităților din M1.
 
+**Stare M2:** integrarea provider-elor, fabricile publice, căutarea după autor,
+scenariile concurente și raportul Radon sunt implementate. Vezi
+[verificarea și reproducerea persoanei 3](verificare-stefan-m2.md).
+
 ## Ce avem deja pe partea ta
 
 Repository și Facade sunt implementate, iar serviciul poate utiliza un
-repository alternativ, inclusiv Proxy-ul Giuliei. Există teste secvențiale,
-dar nu avem încă evaluarea concurenței sau metricile de mentenabilitate.
+repository alternativ, inclusiv Proxy-ul Giuliei. Extensia M2 include acum teste
+la 1/4/8 fire, scenarii reproductibile și colectarea metricilor de mentenabilitate.
 
 ## Ce ai de făcut pentru M2
 

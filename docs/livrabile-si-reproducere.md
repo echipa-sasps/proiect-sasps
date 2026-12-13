@@ -32,6 +32,11 @@ Partea proprie a Dianei este implementată și are
 [pași de verificare](verificare-diana-m2.md). Inventarul de mai sus rămâne lista
 comună M2, inclusiv componente și rezultate încă așteptate de la colegi.
 
+Provider-ele persoanei 2 și integrarea persoanei 3 sunt acum disponibile.
+Pentru concurență pe serviciile reale și metricile Radon, folosiți
+[comenzile persoanei 3](verificare-stefan-m2.md). Benchmark-ul comun al
+persoanei 4 rămâne separat de aceste verificări și probe de integrare.
+
 ## Când este gata partea Dianei
 
 Diana poate finaliza de acum codul și testele registrului, adaptoarelor și UI-ului,

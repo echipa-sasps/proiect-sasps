@@ -13,9 +13,9 @@
 - `benchmark/connections.py`: măsurarea separată a costurilor provider-elor.
 
 Provider-ele respectă API-ul din [acordul comun](integrare-paralela.md).
-Persoana 3 poate integra aceste mecanisme în Repository/Facade și poate adăuga
-fabricile `create_singleton_service` și `create_pool_service`. Aceste fabrici
-nu sunt implementate aici; variantele respective rămân indisponibile în UI.
+Persoana 3 a integrat aceste mecanisme în Repository/Facade și a adăugat
+fabricile `create_singleton_service` și `create_pool_service`. Variantele sunt
+disponibile în UI; vezi [verificarea integrării](verificare-stefan-m2.md).
 Căutarea după autor în cele două monolite este deja accesibilă în laborator,
 prin registrul existent, și este verificată printr-un test web.
 
@@ -82,7 +82,7 @@ eliberare/închidere, construcție Singleton concurentă, închidere repetată �
 contoare exacte la 1/4/8 fire. La opt împrumuturi concurente ale aceleiași cărți,
 exact unul reușește.
 
-Verificarea finală a întregului proiect: **143 de teste trecute**.
+Verificarea la livrarea persoanei 2: **143 de teste trecute**.
 
 ## Costuri observate în microbenchmark
 

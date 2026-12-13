@@ -15,6 +15,9 @@ disponibilă în M1. API-urile prin care componentele se conectează sunt descri
 
 Starea de mai jos descrie baza M1. Pentru codul adăugat ulterior de Diana,
 vezi [implementarea și verificarea M2](verificare-diana-m2.md).
+Pentru livrările ulterioare consultați
+[provider-ele persoanei 2](verificare-raluca-m2.md) și
+[integrarea, concurența și Radon ale persoanei 3](verificare-stefan-m2.md).
 
 ## Ce era realizat la M1
 

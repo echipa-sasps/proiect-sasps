@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from baseline.catalog import BaselineCatalog
 from catalog.variants import VariantDefinition, VariantRegistry
@@ -77,10 +78,11 @@ class TestLaboratory(unittest.TestCase):
         self.assertEqual(self.workspace().last.count, 24)
 
     def test_unavailable_selection_is_visible_but_never_executed(self):
-        html = self.client.get("/laborator").get_data(as_text=True)
-        self.assertRegex(html, r'value="pattern_singleton"[^>]*disabled')
-        self.assertEqual(self.post(command="select", variant="pattern_singleton").status_code, 400)
-        self.assertEqual(self.workspace().selected, "baseline")
+        with patch("pattern.service.create_singleton_service", None):
+            html = self.client.get("/laborator").get_data(as_text=True)
+            self.assertRegex(html, r'value="pattern_singleton"[^>]*disabled')
+            self.assertEqual(self.post(command="select", variant="pattern_singleton").status_code, 400)
+            self.assertEqual(self.workspace().selected, "baseline")
         self.assertEqual(self.post(command="select", variant="missing").status_code, 400)
 
     def test_browsers_variants_and_source_have_independent_state(self):
@@ -150,7 +152,7 @@ class TestLaboratory(unittest.TestCase):
     def test_cold_and_warm_comparisons_are_equivalent_and_isolated(self):
         self.post(command="compare", scenario="get_book_repeated", book_id=1)
         reports = {report.variant: report for report in self.workspace().comparison}
-        self.assertEqual(len(reports), 5)
+        self.assertEqual(len(reports), 7)
         self.assertTrue(all(report.equivalent for report in reports.values()))
         self.assertEqual(reports["baseline"].sql_queries, 100)
         self.assertEqual(reports["pattern_cache"].sql_queries, 1)
@@ -200,6 +202,25 @@ class TestLaboratory(unittest.TestCase):
                 self.assertEqual(report.sql_queries, 1)
                 self.assertEqual(report.sample[0].title, "Mândrie și prejudecată")
 
+    def test_connection_services_support_author_search_and_reset_with_real_resources(self):
+        for variant in ("pattern", "pattern_singleton", "pattern_pool"):
+            with self.subTest(variant=variant):
+                self.post(command="select", variant=variant)
+                self.post(command="reset", size=0)
+                self.post(command="run", operation="search_by_author", query="AUSTEN")
+                report = self.workspace().last
+                self.assertTrue(report.success)
+                self.assertEqual(report.sql_queries, 1)
+                self.assertEqual(report.sample[0].title, "Mândrie și prejudecată")
+                previous = self.workspace().current()
+                self.post(command="run", operation="borrow_book", book_id=1)
+                self.post(command="reset", size=100)
+                with self.assertRaises(RuntimeError):
+                    previous.catalog.get_book(1)
+                self.post(command="run", operation="get_book", book_id=1)
+                self.assertTrue(self.workspace().last.sample[0].available)
+                self.assertEqual(self.workspace().last.sql_queries, 1)
+
     def test_reset_restores_data_and_recreates_cache_for_the_chosen_volume(self):
         self.post(command="select", variant="pattern_cache")
         self.post(command="run", operation="borrow_book", book_id=1)
@@ -221,7 +242,7 @@ class TestLaboratory(unittest.TestCase):
         self.assertFalse(self.workspace().last.success)
         self.assertEqual(self.workspace().last.error_type, "CatalogError")
         self.assertEqual(self.workspace().last.sql_queries, 1)
-        self.post(command="select", variant="pattern")
+        self.post(command="select", variant="pattern_cache")
         self.post(command="run", operation="search_by_author", query="Austen")
         self.assertEqual(self.workspace().last.error_type, "NotImplementedError")
         self.assertEqual(self.workspace().last.sql_queries, 0)

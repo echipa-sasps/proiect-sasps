@@ -13,7 +13,17 @@ import re
 import sqlite3
 from threading import Condition, Lock, local
 from time import monotonic
-from typing import Iterator
+from typing import ContextManager, Iterator, Protocol
+
+
+class ConnectionProvider(Protocol):
+    database: Path
+
+    @property
+    def query_count(self) -> int: ...
+    def connection(self, *, timeout: float | None = None) -> ContextManager[sqlite3.Connection]: ...
+    def reset_metrics(self) -> None: ...
+    def close(self) -> None: ...
 
 
 def _timeout(value: float) -> float:

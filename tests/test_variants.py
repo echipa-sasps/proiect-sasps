@@ -34,14 +34,16 @@ class TestVariants(unittest.TestCase):
                 self.assertEqual(session.catalog.list_books(), expected)
                 self.assertEqual(session.metrics()["sql_queries"], 101 if info.id == "antipattern" else 1)
                 self.assertEqual(info.supports_author_search,
-                                 info.id in {"baseline", "antipattern", "antipattern_join"})
+                                 info.id != "pattern_cache")
 
     def test_unavailable_and_unknown_variants_do_not_fall_back(self):
-        info = {variant.id: variant for variant in list_variants()}
-        for variant in ("pattern_singleton", "pattern_pool"):
-            self.assertFalse(info[variant].available)
-            with self.assertRaises(NotImplementedError):
-                open_variant(variant, self.database)
+        with patch.object(pattern.service, "create_singleton_service", None), \
+                patch.object(pattern.service, "create_pool_service", None):
+            info = {variant.id: variant for variant in list_variants()}
+            for variant in ("pattern_singleton", "pattern_pool"):
+                self.assertFalse(info[variant].available)
+                with self.assertRaises(NotImplementedError):
+                    open_variant(variant, self.database)
         with self.assertRaises(ValueError):
             open_variant("unknown", self.database)
 
@@ -112,7 +114,7 @@ class TestVariants(unittest.TestCase):
                 operation()
 
     def test_missing_author_method_is_not_emulated_with_listing(self):
-        session = self.opened("pattern")
+        session = self.opened("pattern_cache")
         with self.assertRaises(NotImplementedError):
             session.catalog.search_by_author("Autor")
         self.assertEqual(session.metrics()["sql_queries"], 0)
