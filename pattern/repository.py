@@ -1,16 +1,16 @@
 """Pattern-ul Repository pentru accesul la datele cartilor din SQLite.
 
-Izoleaza tot codul SQL, gestionarea conexiunii per operatie si maparea randurilor
-la obiectul de domeniu Book. Interfata Repository este partajata cu Proxy-ul de
-cache din etapa 1 (Persoana 4).
+Izoleaza SQL-ul si maparea la Book. Provider-ul injectabil gestioneaza
+conexiunile si instrumentarea, fara schimbarea interogarilor intre politici.
 """
 
 from contextlib import contextmanager
 from pathlib import Path
-import sqlite3
+from threading import Lock
 from typing import Protocol
 
 from catalog.contract import Book
+from pattern.connections import ConnectionProvider, PerOperationProvider
 
 
 class Repository(Protocol):
@@ -21,6 +21,7 @@ class Repository(Protocol):
     def reset_metrics(self) -> None: ...
     def list_books(self) -> list[Book]: ...
     def search_books(self, title: str) -> list[Book]: ...
+    def search_by_author(self, name: str) -> list[Book]: ...
     def get_book(self, book_id: int) -> Book | None: ...
     def set_available(self, book_id: int, available: bool) -> bool: ...
 
@@ -28,28 +29,44 @@ class Repository(Protocol):
 class BookRepository:
     """Repository SQLite: contine tot SQL-ul si maparea la Book, folosind JOIN."""
 
-    def __init__(self, database: Path):
+    def __init__(self, database: Path, *, provider: ConnectionProvider | None = None):
         self.database = Path(database)
-        self.query_count = 0
+        if provider is not None and provider.database.resolve() != self.database.resolve():
+            raise ValueError("Repository-ul si provider-ul trebuie sa foloseasca aceeasi baza")
+        self.provider = provider if provider is not None else PerOperationProvider(self.database)
+        self._owns_provider = provider is None
+        self._closed = False
+        self._lock = Lock()
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("Repository-ul este inchis")
+
+    @property
+    def query_count(self) -> int:
+        with self._lock:
+            self._check_open()
+            return self.provider.query_count
 
     def reset_metrics(self) -> None:
-        self.query_count = 0
+        with self._lock:
+            self._check_open()
+            self.provider.reset_metrics()
 
-    def _trace(self, statement: str) -> None:
-        tokens = statement.strip().split()
-        if tokens and tokens[0].upper() not in {"BEGIN", "COMMIT", "ROLLBACK"}:
-            self.query_count += 1
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            if self._owns_provider:
+                self.provider.close()
+            self._closed = True
 
     @contextmanager
     def _connection(self):
-        # Conexiune per operatie, comparabila cu baseline-ul in etapa 1.
-        connection = sqlite3.connect(f"{self.database.resolve().as_uri()}?mode=rw", uri=True)
-        connection.set_trace_callback(self._trace)
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+        with self._lock:
+            self._check_open()
+        with self.provider.connection() as connection:
+            yield connection
 
     def _read(self, condition: str = "", parameters: tuple = ()) -> list[Book]:
         with self._connection() as connection:
@@ -67,6 +84,9 @@ class BookRepository:
     def search_books(self, title: str) -> list[Book]:
         # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.
         return self._read("WHERE instr(lower(b.title), lower(?)) > 0", (title,))
+
+    def search_by_author(self, name: str) -> list[Book]:
+        return self._read("WHERE instr(lower(a.name), lower(?)) > 0", (name,))
 
     def get_book(self, book_id: int) -> Book | None:
         books = self._read("WHERE b.id = ?", (book_id,))

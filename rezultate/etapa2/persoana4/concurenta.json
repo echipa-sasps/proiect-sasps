@@ -1,0 +1,51 @@
+{
+  "run_id": "647970d20ef94318933bce39e5ef0030",
+  "started_utc": "2026-12-13T17:09:53.643356+00:00",
+  "python": "3.13.1",
+  "sqlite": "3.31.1",
+  "platform": "Linux-5.10.16.3-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+  "source_sha256": {
+    "benchmark/concurrent.py": "1998874d010742e8bac8592cfef8ffe54c0752adcb37dc506c71a3cf8bbb5adb",
+    "benchmark/metadata.py": "1635828bde6880a46dc975233ef513315cdf823e0ce5d508180e1595e5f11554",
+    "catalog/data.py": "09d2b8891fa80fe6a8bd4f90f1632662dd4fa3b79cdc181fbd44fa4bba4e9a52",
+    "catalog/variants.py": "7162252dc11fe563bbe9029478b4c31646739e6dff78af91e3c0ab8d5acf7dc5",
+    "pattern/connections.py": "98a53fd56811d05187be56618a30ad57805630865634a6a5ec919c0d85df4a06",
+    "pattern/repository.py": "827f6130c806c967b72f6ec6cd5153dcf96fce4d9b03f56d87d230993c872255",
+    "pattern/service.py": "1501d45c9d84d38a051446abb8897a5aaff8a43cf9b4cce7db5409fef4557aca"
+  },
+  "commit": "d6116c8387449c19566ca448c2b9554350920670",
+  "worktree_dirty": true,
+  "sizes": [
+    100,
+    1000,
+    10000,
+    50000
+  ],
+  "workers": [
+    1,
+    4,
+    8
+  ],
+  "variants": [
+    "pattern",
+    "pattern_singleton",
+    "pattern_pool"
+  ],
+  "iterations": 16,
+  "repeats": 10,
+  "pool_size": 4,
+  "cache_state": "none",
+  "database_location": "/tmp",
+  "sqlite_timeout_seconds": 5,
+  "acquisition_timeout_seconds": 5,
+  "journal_mode": "delete",
+  "foreign_keys": true,
+  "memory": "tracemalloc: separate fresh session, excludes provider setup; includes workers",
+  "scenarios": {
+    "read": "get_book",
+    "read_write": "get/borrow/get/return/get"
+  },
+  "timing_unit": "whole batch",
+  "throughput_unit": "successful catalog operations per second",
+  "completed_utc": "2026-12-13T17:12:12.935354+00:00"
+}

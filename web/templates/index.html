@@ -8,22 +8,27 @@
   <div class="search-row">
     <form class="search-form" method="get" role="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-      <label class="sr-only" for="search">Caută după titlul cărții</label>
-      <input id="search" name="q" value="{{ query }}" placeholder="Ce ai vrea să citești? Caută după titlu…" type="search">
+      <label class="sr-only" for="search-field">Câmp de căutare</label>
+      <select id="search-field" name="field" aria-label="Câmp de căutare">
+        <option value="title" {% if search_field == 'title' %}selected{% endif %}>Titlu</option>
+        <option value="author" {% if search_field == 'author' %}selected{% endif %} {% if not supports_author %}disabled{% endif %}>Autor</option>
+      </select>
+      <label class="sr-only" for="search">Caută cărți după titlu sau autor</label>
+      <input id="search" name="q" value="{{ query }}" placeholder="Caută după titlu sau autor…" type="search">
       <input type="hidden" name="status" value="{{ status }}">
-      <button type="submit">Caută <span aria-hidden="true">→</span></button>
+      <button type="submit">Caută</button>
     </form>
-    <span class="search-hint">Un titlu este un început bun.</span>
+    <span class="search-hint">Un titlu sau un autor este un început bun.</span>
   </div>
   <div class="catalog-toolbar">
     <nav class="filter-tabs" aria-label="Filtrează după disponibilitate">
       {% for value, label, number in [('all', 'Toate cărțile', total), ('available', 'Disponibile', available), ('borrowed', 'Împrumutate', total - available)] %}
-      <a href="{{ url_for('index', q=query, status=value) }}" class="{{ 'selected' if status == value else '' }}" {% if status == value %}aria-current="page"{% endif %}>{{ label }} <span>{{ number }}</span></a>
+      <a href="{{ url_for('index', q=query, field=search_field, status=value) }}" class="{{ 'selected' if status == value else '' }}" {% if status == value %}aria-current="page"{% endif %}>{{ label }} <span>{{ number }}</span></a>
       {% endfor %}
     </nav>
     <span class="sort-label">ORDINEA DIN CATALOG <span aria-hidden="true">↓</span></span>
   </div>
-  {% if query %}<p class="search-summary">Rezultate pentru <strong>„{{ query }}”</strong> <a href="{{ url_for('index', status=status) }}">Șterge căutarea ×</a></p>{% endif %}
+  {% if query %}<p class="search-summary">Rezultate pentru <strong>„{{ query }}”</strong> ({{ 'autor' if search_field == 'author' else 'titlu' }}) <a href="{{ url_for('index', field=search_field, status=status) }}">Șterge căutarea ×</a></p>{% endif %}
   {% if books %}
   <div class="table-scroll">
     <table>
@@ -46,9 +51,9 @@
   {% endif %}
   <div class="pagination-row"><p>{{ start }}–{{ end }} <span>din {{ count }} cărți{{ ' găsite' if query else '' }}</span></p>
     <nav class="pagination" aria-label="Paginile catalogului">
-      {% if page > 1 %}<a href="{{ url_for('index', q=query, status=status, page=page-1) }}" aria-label="Pagina anterioară">←</a>{% else %}<span class="disabled" aria-hidden="true">←</span>{% endif %}
+      {% if page > 1 %}<a href="{{ url_for('index', q=query, field=search_field, status=status, page=page-1) }}" aria-label="Pagina anterioară">←</a>{% else %}<span class="disabled" aria-hidden="true">←</span>{% endif %}
       <span class="page-count">{{ page }} <span>/ {{ pages }}</span></span>
-      {% if page < pages %}<a href="{{ url_for('index', q=query, status=status, page=page+1) }}" aria-label="Pagina următoare">→</a>{% else %}<span class="disabled" aria-hidden="true">→</span>{% endif %}
+      {% if page < pages %}<a href="{{ url_for('index', q=query, field=search_field, status=status, page=page+1) }}" aria-label="Pagina următoare">→</a>{% else %}<span class="disabled" aria-hidden="true">→</span>{% endif %}
     </nav>
   </div>
 </section>

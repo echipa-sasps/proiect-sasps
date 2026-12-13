@@ -46,6 +46,9 @@ class BaselineCatalog:
         # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.
         return self._read("WHERE instr(lower(b.title), lower(?)) > 0", (title,))
 
+    def search_by_author(self, name: str) -> list[Book]:
+        return self._read("WHERE instr(lower(a.name), lower(?)) > 0", (name,))
+
     def get_book(self, book_id: int) -> Book | None:
         books = self._read("WHERE b.id = ?", (book_id,))
         return books[0] if books else None

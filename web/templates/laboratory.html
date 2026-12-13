@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Laborator comparativ{% endblock %}
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
+{% macro number(value) %}{{ '—' if value is none else value }}{% endmacro %}
+{% block content %}
+<section class="lab-intro">
+  <p class="eyebrow">M2 / PATTERN-URI ȘI ANTI-PATTERN-URI</p>
+  <h1>Aceleași cărți.<br><em>Alte implementări.</em></h1>
+  <p>Alege o variantă, execută o operație și observă accesul la date. Comparațiile folosesc copii identice ale datelor inițiale.</p>
+  <div class="lab-context"><span>Varianta activă: <strong>{{ selected.label }}</strong></span><span>Date: <strong>{{ workspace.size ~ ' cărți sintetice' if workspace.size else 'copia catalogului de la pornire' }}</strong></span></div>
+</section>
+<div class="lab-layout">
+  <aside class="lab-controls" aria-label="Configurarea demonstrației">
+    <section class="lab-panel">
+      <h2>Implementare</h2>
+      <form method="post">
+        {{ token() }}<input type="hidden" name="command" value="select">
+        <label for="variant">Varianta utilizată de acțiuni</label>
+        <select id="variant" name="variant">
+          {% for variant in variants %}<option value="{{ variant.id }}" {% if variant.id == selected.id %}selected{% endif %} {% if not variant.available %}disabled{% endif %}>{{ variant.label }}{{ ' · în pregătire' if not variant.available else '' }}</option>{% endfor %}
+        </select>
+        <button class="lab-button" type="submit">Folosește varianta</button>
+      </form>
+      <p class="lab-help">Fiecare variantă are propria copie a datelor.</p>
+    </section>
+    <section class="lab-panel">
+      <h2>Controale de stare</h2>
+      <form method="post">
+        {{ token() }}<input type="hidden" name="command" value="reset">
+        <label for="size">Datele inițiale ale tuturor variantelor</label>
+        <select id="size" name="size">{% for size in sizes %}<option value="{{ size }}" {% if size == workspace.size %}selected{% endif %}>{{ size ~ ' cărți sintetice' if size else 'Catalog demonstrativ / datele-sursă' }}</option>{% endfor %}</select>
+        <button class="lab-button secondary" type="submit">Resetează demonstrația</button>
+      </form>
+      <div class="lab-inline-actions">
+        <form method="post">{{ token() }}<input type="hidden" name="command" value="clear_cache"><button class="lab-button secondary" {% if not selected.supports_cache %}disabled{% endif %}>Golește cache-ul</button></form>
+        <form method="post">{{ token() }}<input type="hidden" name="command" value="reset_metrics"><button class="lab-button secondary">Resetează contoarele</button></form>
+      </div>
+      <p class="lab-help">Resetarea demonstrației reface datele și sesiunile. Golirea cache-ului păstrează contoarele; resetarea contoarelor păstrează cache-ul.</p>
+    </section>
+    {% if metrics %}<section class="lab-panel">
+      <h2>Contoare în sesiunea activă</h2>
+      <dl class="lab-counters"><dt>SQL cumulativ</dt><dd>{{ metrics.sql_queries }}</dd><dt>Hit-uri / miss-uri</dt><dd>{{ number(metrics.cache_hits) }} / {{ number(metrics.cache_misses) }}</dd><dt>Intrări în cache</dt><dd>{{ number(metrics.cache_entries) }}</dd></dl>
+      <p class="lab-help">Numai operațiile acestei variante, în sesiunea ta. Comparațiile de mai jos folosesc alte copii.</p>
+    </section>{% endif %}
+  </aside>
+  <div class="lab-main">
+    <section class="lab-panel">
+      <h2>Execută o operație</h2>
+      <form method="post" class="lab-operation-form">
+        {{ token() }}<input type="hidden" name="command" value="run">
+        <div><label for="operation">Operație</label><select id="operation" name="operation">{% for value, label in operations.items() %}<option value="{{ value }}" {% if value == workspace.form.operation %}selected{% endif %} {% if value == 'search_by_author' and not selected.supports_author_search %}disabled{% endif %}>{{ label }}{{ ' · în pregătire' if value == 'search_by_author' and not selected.supports_author_search else '' }}</option>{% endfor %}</select></div>
+        <div><label for="book-id">ID carte (detalii / împrumut / returnare)</label><input id="book-id" name="book_id" type="number" min="1" max="9223372036854775807" value="{{ workspace.form.book_id }}" required></div>
+        <div class="lab-full"><label for="query">Textul căutării (titlu sau autor)</label><input id="query" name="query" type="search" value="{{ workspace.form.query }}" placeholder="De exemplu: Carte sau Austen"></div>
+        <button class="lab-button lab-full" type="submit">Execută pe {{ selected.label }}</button>
+      </form>
+      {% if not selected.supports_author_search %}<p class="lab-help">Căutarea după autor este disponibilă acum în baseline. Celelalte variante o vor activa după integrarea extensiei.</p>{% endif %}
+    </section>
+    {% if workspace.last %}{% set report = workspace.last %}
+    <section class="lab-panel {{ 'lab-failure' if not report.success else '' }}" aria-live="polite">
+      <p class="eyebrow">ULTIMA OPERAȚIE / {{ report.label }}</p>
+      <h2>{{ operations[report.operation] }}</h2>
+      <div class="lab-metric-grid"><div><span>Durată backend</span><strong>{{ '%.3f'|format(report.elapsed_ms) }} <small>ms</small></strong></div><div><span>Interogări SQL</span><strong>{{ number(report.sql_queries) }}</strong></div><div><span>Hit-uri / miss-uri</span><strong>{{ number(report.cache_hits) }} / {{ number(report.cache_misses) }}</strong></div></div>
+      <p>{{ report.message }}</p>{% if report.error_type %}<p class="lab-help">Tip rezultat: {{ report.error_type }}. Operația eșuată nu este raportată ca succes.</p>{% endif %}
+      {% if report.sample %}<div class="table-scroll"><table class="lab-table"><caption class="sr-only">Rezultatul operației pe varianta activă</caption><thead><tr><th>ID</th><th>Carte / autor</th><th>Stare</th><th>Acțiune</th></tr></thead><tbody>
+      {% for book in report.sample %}<tr><td>{{ book.id }}</td><td><strong>{{ book.title }}</strong><br><span>{{ book.author }}</span></td><td>{{ 'Disponibilă' if book.available else 'Împrumutată' }}</td><td><form method="post">{{ token() }}<input type="hidden" name="command" value="run"><input type="hidden" name="book_id" value="{{ book.id }}"><input type="hidden" name="operation" value="{{ 'borrow_book' if book.available else 'return_book' }}"><button class="lab-button secondary">{{ 'Împrumută' if book.available else 'Returnează' }}</button></form></td></tr>{% endfor %}
+      </tbody></table></div>{% endif %}
+    </section>{% endif %}
+    <section class="lab-panel">
+      <h2>Compară implementările</h2>
+      <p class="lab-help">Toate variantele disponibile, secvențial, din aceleași date inițiale. Starea interactivă de mai sus rămâne separată.</p>
+      <div class="lab-compare-forms">
+        <form method="post">{{ token() }}<input type="hidden" name="command" value="compare"><input type="hidden" name="scenario" value="list_books"><p>Listare completă: N+1, JOIN și organizarea codului.</p><button class="lab-button">Compară listarea</button></form>
+        <form method="post">{{ token() }}<input type="hidden" name="command" value="compare"><input type="hidden" name="scenario" value="get_book_repeated"><label for="compare-book">ID carte pentru cele 100 de citiri</label><input id="compare-book" name="book_id" type="number" min="1" value="{{ workspace.comparison_form.book_id }}" required><label class="lab-check"><input type="checkbox" name="warm" value="yes" {% if workspace.comparison_form.warm %}checked{% endif %}> Preîncălzește cu o citire înaintea lotului</label><button class="lab-button">Compară 100 de citiri</button></form>
+      </div>
+      {% if workspace.comparison %}<div class="lab-comparison" aria-live="polite"><h3>{{ operations[workspace.comparison[0].operation] }}</h3><p class="lab-help">{{ 'Cu preîncălzire: citirea inițială este exclusă din timp și SQL.' if workspace.comparison_warm else 'Sesiuni noi: cache-ul începe gol.' }} Referință de echivalență: {{ workspace.reference or 'nicio execuție reușită' }}.</p><div class="table-scroll"><table class="lab-table"><caption class="sr-only">Comparația operației pe implementările disponibile</caption><thead><tr><th>Variantă</th><th>ms / lot</th><th>SQL / lot</th><th>Hit / miss</th><th>Rezultate</th><th>Echivalență</th></tr></thead><tbody>
+      {% for report in workspace.comparison %}<tr><td>{{ report.label }}{% if report.error_type %}<br><span class="lab-error">{{ report.error_type }}: {{ report.message }}</span>{% endif %}</td><td>{{ '%.3f'|format(report.elapsed_ms) if report.elapsed_ms is not none else '—' }}</td><td>{{ number(report.sql_queries) }}</td><td>{{ number(report.cache_hits) }} / {{ number(report.cache_misses) }}</td><td>{{ report.count if report.success else '—' }}</td><td>{{ 'Identic' if report.equivalent is sameas true else 'Diferit' if report.equivalent is sameas false else 'Eșec' }}</td></tr>{% endfor %}
+      </tbody></table></div></div>{% endif %}
+      <p class="lab-note">Acestea sunt măsurători live ale operațiilor catalogului, fără randarea HTML. Pentru concluzii folosește <a href="{{ url_for('results') }}">seriile statistice arhivate</a>, cu repetări și condiții de rulare documentate.</p>
+    </section>
+  </div>
+</div>
+{% endblock %}

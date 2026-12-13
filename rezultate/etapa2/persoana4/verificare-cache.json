@@ -1,0 +1,10 @@
+{
+  "local_invalidation_correct": true,
+  "external_write_stale_read_demonstrated": true,
+  "delegated_search_is_fresh": true,
+  "clear_preserves_counters": true,
+  "cleared_entries": 0,
+  "refreshed_available": false,
+  "refresh_correct": true,
+  "limitation": "Cache local; external writes require explicit clear_cache or a new instance."
+}

@@ -1,0 +1,34 @@
+test_borrow_return_and_fresh_reads (tests.test_antipattern.TestAntiPattern.test_borrow_return_and_fresh_reads) ... ok
+test_constructor_does_not_execute_sql (tests.test_antipattern.TestAntiPattern.test_constructor_does_not_execute_sql) ... ok
+test_list_includes_author_and_order (tests.test_antipattern.TestAntiPattern.test_list_includes_author_and_order) ... ok
+test_listing_is_n_plus_one_queries (tests.test_antipattern.TestAntiPattern.test_listing_is_n_plus_one_queries) ... ok
+test_metrics_reset (tests.test_antipattern.TestAntiPattern.test_metrics_reset) ... ok
+test_missing_book (tests.test_antipattern.TestAntiPattern.test_missing_book) ... ok
+test_search_literal_and_case (tests.test_antipattern.TestAntiPattern.test_search_literal_and_case) ... ok
+test_borrow_return_and_fresh_reads (tests.test_antipattern.TestAntiPatternJoin.test_borrow_return_and_fresh_reads) ... ok
+test_constructor_does_not_execute_sql (tests.test_antipattern.TestAntiPatternJoin.test_constructor_does_not_execute_sql) ... ok
+test_list_includes_author_and_order (tests.test_antipattern.TestAntiPatternJoin.test_list_includes_author_and_order) ... ok
+test_listing_is_one_query_and_matches_n_plus_one (tests.test_antipattern.TestAntiPatternJoin.test_listing_is_one_query_and_matches_n_plus_one) ... ok
+test_metrics_reset (tests.test_antipattern.TestAntiPatternJoin.test_metrics_reset) ... ok
+test_missing_book (tests.test_antipattern.TestAntiPatternJoin.test_missing_book) ... ok
+test_search_literal_and_case (tests.test_antipattern.TestAntiPatternJoin.test_search_literal_and_case) ... ok
+test_author_search_case_order_and_no_match (tests.test_extension_attempt.TestMonolithAuthorSearch.test_author_search_case_order_and_no_match) ... ok
+test_author_search_observes_writes (tests.test_extension_attempt.TestMonolithAuthorSearch.test_author_search_observes_writes) ... ok
+test_author_search_treats_wildcards_and_sql_literally (tests.test_extension_attempt.TestMonolithAuthorSearch.test_author_search_treats_wildcards_and_sql_literally) ... ok
+test_search_is_one_sql_query (tests.test_extension_attempt.TestMonolithAuthorSearch.test_search_is_one_sql_query) ... ok
+test_conditional_set_available (tests.test_patterns.TestBookRepository.test_conditional_set_available) ... ok
+test_constructor_does_not_execute_sql (tests.test_patterns.TestBookRepository.test_constructor_does_not_execute_sql) ... ok
+test_list_search_and_get_with_single_queries (tests.test_patterns.TestBookRepository.test_list_search_and_get_with_single_queries) ... ok
+test_borrow_return_and_fresh_reads (tests.test_patterns.TestLibraryService.test_borrow_return_and_fresh_reads) ... ok
+test_constructor_does_not_execute_sql (tests.test_patterns.TestLibraryService.test_constructor_does_not_execute_sql) ... ok
+test_list_includes_author_and_order (tests.test_patterns.TestLibraryService.test_list_includes_author_and_order) ... ok
+test_listing_is_one_query (tests.test_patterns.TestLibraryService.test_listing_is_one_query) ... ok
+test_metrics_reset (tests.test_patterns.TestLibraryService.test_metrics_reset) ... ok
+test_missing_book (tests.test_patterns.TestLibraryService.test_missing_book) ... ok
+test_search_literal_and_case (tests.test_patterns.TestLibraryService.test_search_literal_and_case) ... ok
+test_service_accepts_injected_repository (tests.test_patterns.TestLibraryService.test_service_accepts_injected_repository) ... ok
+
+----------------------------------------------------------------------
+Ran 29 tests in 0.591s
+
+OK

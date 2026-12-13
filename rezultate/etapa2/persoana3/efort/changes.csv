@@ -1,0 +1,3 @@
+attempt,order,base_commit,active_minutes,data_kind,acceptance_tests_passed,regression_tests_passed,application_files,application_added_lines,application_removed_lines,tests_files,tests_added_lines,tests_removed_lines
+repository-facade,1,1a3234ce147fcc6900df7ca21613287d5a54e62e,,code_changes,4,25,2,7,0,1,12,0
+monolit,2,1a3234ce147fcc6900df7ca21613287d5a54e62e,,code_changes,4,25,1,11,0,1,12,0

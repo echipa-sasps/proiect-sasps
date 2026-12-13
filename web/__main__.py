@@ -17,7 +17,11 @@ def main():
         create_demo(database)
         print(f"Catalog demonstrativ creat: {database}")
     print(f"Baza folosita: {database.resolve()}", flush=True)
-    create_app(database).run(host="127.0.0.1", port=args.port, threaded=False)
+    app = create_app(database)
+    try:
+        app.run(host="127.0.0.1", port=args.port, threaded=False)
+    finally:
+        app.extensions["laboratory"].close()
 
 
 if __name__ == "__main__":

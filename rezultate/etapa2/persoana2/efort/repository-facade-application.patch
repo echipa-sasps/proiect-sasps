@@ -1,0 +1,32 @@
+--- a/pattern/repository.py
++++ b/pattern/repository.py
+@@ -21,6 +21,7 @@
+     def reset_metrics(self) -> None: ...
+     def list_books(self) -> list[Book]: ...
+     def search_books(self, title: str) -> list[Book]: ...
++    def search_by_author(self, name: str) -> list[Book]: ...
+     def get_book(self, book_id: int) -> Book | None: ...
+     def set_available(self, book_id: int, available: bool) -> bool: ...
+ 
+@@ -68,6 +69,9 @@
+         # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.
+         return self._read("WHERE instr(lower(b.title), lower(?)) > 0", (title,))
+ 
++    def search_by_author(self, name: str) -> list[Book]:
++        return self._read("WHERE instr(lower(a.name), lower(?)) > 0", (name,))
++
+     def get_book(self, book_id: int) -> Book | None:
+         books = self._read("WHERE b.id = ?", (book_id,))
+         return books[0] if books else None
+--- a/pattern/service.py
++++ b/pattern/service.py
+@@ -43,6 +43,9 @@
+     def search_books(self, title: str) -> list[Book]:
+         return self.repository.search_books(title)
+ 
++    def search_by_author(self, name: str) -> list[Book]:
++        return self.repository.search_by_author(name)
++
+     def get_book(self, book_id: int) -> Book | None:
+         return self.repository.get_book(book_id)
+ 

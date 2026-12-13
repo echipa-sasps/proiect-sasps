@@ -1,9 +1,16 @@
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import sqlite3
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from catalog.contract import Book, CatalogError
 from pattern.cache_proxy import CachedLibraryService, CachingBookRepository
 from pattern.repository import BookRepository
 from tests.test_contract import CatalogContract
+from tests.test_author_search import AuthorSearchContract
+from benchmark.cache_checks import run as check_cache
 
 
 class FakeRepository:
@@ -28,6 +35,10 @@ class FakeRepository:
     def get_book(self, book_id):
         self.query_count += 1
         return self.books.get(book_id)
+
+    def search_by_author(self, name):
+        self.query_count += 1
+        return [book for book in self.books.values() if name.lower() in book.author.lower()]
 
     def set_available(self, book_id, available):
         self.query_count += 1
@@ -76,6 +87,31 @@ class TestCachingRepositoryWithFake(unittest.TestCase):
         self.assertEqual(self.proxy.query_count, 0)
         self.assertEqual(self.proxy.hits, 1)
 
+    def test_author_search_is_delegated_without_caching_or_changing_hit_counters(self):
+        self.proxy.get_book(1)
+        before = self.proxy.cache_metrics()
+        for _ in range(2):
+            self.assertEqual(self.proxy.search_by_author("AUTOR 0001"), [self.inner.books[1]])
+        self.assertEqual(self.proxy.cache_metrics(), before)
+        self.assertEqual(self.inner.query_count, 3)
+
+    def test_technical_write_failure_invalidates_affected_entry(self):
+        self.proxy.get_book(1)
+        self.proxy.get_book(2)
+        with patch.object(self.inner, "set_available", side_effect=sqlite3.OperationalError("failed")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.proxy.set_available(1, False)
+        self.assertEqual(len(self.proxy), 1)
+        self.assertEqual(self.proxy.get_book(1), self.inner.books[1])
+        self.assertEqual(self.proxy.misses, 3)
+
+    def test_parallel_reads_are_counted_once_per_miss(self):
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            books = list(executor.map(self.proxy.get_book, [1] * 32))
+        self.assertEqual(books, [self.inner.books[1]] * 32)
+        self.assertEqual(self.proxy.cache_metrics(), dict(hits=31, misses=1, entries=1))
+        self.assertEqual(self.inner.query_count, 1)
+
 
 class TestCachedLibraryService(CatalogContract, unittest.TestCase):
     factory = CachedLibraryService
@@ -112,3 +148,47 @@ class TestCachedLibraryService(CatalogContract, unittest.TestCase):
         service.get_book(1)
         service.get_book(1)
         self.assertEqual(inner.query_count, 1)
+
+    def test_public_clear_and_reset_have_distinct_effects(self):
+        self.catalog.get_book(1)
+        self.catalog.get_book(1)
+        self.assertEqual(self.catalog.cache_metrics(), dict(hits=1, misses=1, entries=1))
+        self.catalog.clear_cache()
+        self.assertEqual(self.catalog.cache_metrics(), dict(hits=1, misses=1, entries=0))
+        self.catalog.get_book(1)
+        self.catalog.reset_metrics()
+        self.assertEqual(self.catalog.cache_metrics(), dict(hits=0, misses=0, entries=1))
+        self.assertEqual(self.catalog.query_count, 0)
+
+    def test_close_releases_owned_repository_and_preserves_injected_one(self):
+        owned = self.catalog.repository._repository
+        self.catalog.close()
+        self.catalog.close()
+        with self.assertRaises(RuntimeError):
+            owned.get_book(1)
+        for operation in (self.catalog.cache_metrics, self.catalog.clear_cache,
+                          lambda: self.catalog.get_book(1)):
+            with self.assertRaises(RuntimeError):
+                operation()
+        inner = BookRepository(self.database)
+        self.addCleanup(inner.close)
+        service = CachedLibraryService(self.database, repository=inner)
+        service.close()
+        self.assertIsNotNone(inner.get_book(1))
+
+    def test_external_write_limit_is_demonstrated_and_clear_refreshes_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proof = check_cache(Path(directory) / "cache.json")
+        self.assertTrue(proof["local_invalidation_correct"])
+        self.assertTrue(proof["external_write_stale_read_demonstrated"])
+        self.assertTrue(proof["delegated_search_is_fresh"])
+        self.assertTrue(proof["refresh_correct"])
+
+
+class TestCachedAuthorSearch(AuthorSearchContract, unittest.TestCase):
+    factory = CachedLibraryService
+
+    def test_author_search_is_one_query_and_keeps_detail_cache_empty(self):
+        self.catalog.search_by_author("Autor")
+        self.assertEqual(self.catalog.query_count, 1)
+        self.assertEqual(self.catalog.cache_metrics(), dict(hits=0, misses=0, entries=0))

@@ -1,0 +1,35 @@
+{
+  "run_id": "8788563f37334de2809c16753b61f1ed",
+  "started_utc": "2026-12-13T15:59:39.378514+00:00",
+  "python": "3.13.1",
+  "sqlite": "3.31.1",
+  "platform": "Linux-5.10.16.3-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+  "books": 1000,
+  "operations": 100,
+  "repeats": 10,
+  "workers": [
+    1,
+    4,
+    8
+  ],
+  "pool_size": 4,
+  "acquisition_timeout_seconds": 5,
+  "sqlite_timeout_seconds": 5,
+  "journal_mode": "delete",
+  "foreign_keys": true,
+  "unit": "provider_context",
+  "scenarios": {
+    "read": "one SELECT",
+    "write_pair": "two UPDATEs in one transaction"
+  },
+  "database_location": "/tmp",
+  "warmup": "one context per connection",
+  "source_sha256": {
+    "pattern/connections.py": "a907d5f02249843b67bb4f907379cfcaa44c301b1a8478a1bf3c68a5d5a00e63",
+    "benchmark/connections.py": "01e24a79fb3109492bc375fbc25ef73928b3bf13c8388ed0e3099b3399f137c2",
+    "catalog/data.py": "09d2b8891fa80fe6a8bd4f90f1632662dd4fa3b79cdc181fbd44fa4bba4e9a52"
+  },
+  "base_commit": "1a3234ce147fcc6900df7ca21613287d5a54e62e",
+  "worktree_dirty": true,
+  "completed_utc": "2026-12-13T16:00:33.931927+00:00"
+}

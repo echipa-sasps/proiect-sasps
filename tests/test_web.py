@@ -15,6 +15,7 @@ class TestWeb(unittest.TestCase):
         self.database = Path(directory.name) / "demo.db"
         create_demo(self.database)
         self.app = create_app(self.database)
+        self.addCleanup(self.app.extensions["laboratory"].close)
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()
 
@@ -101,6 +102,7 @@ class TestWeb(unittest.TestCase):
             return BaselineCatalog(path)
 
         app = create_app(self.database, catalog_factory=factory)
+        self.addCleanup(app.extensions["laboratory"].close)
         client = app.test_client()
         self.assertEqual(client.get("/").status_code, 200)
         self.assertEqual(client.get("/carti/1").status_code, 200)
