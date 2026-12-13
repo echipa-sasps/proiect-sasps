@@ -70,6 +70,18 @@ class AntiPatternCatalog:
             ).fetchall()
         return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]
 
+    def search_by_author(self, name: str) -> list[Book]:
+        # Extensie M2 comuna ambelor monolite; N+1 ramane la listare.
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT b.id, b.title, a.name, b.available "
+                "FROM books b JOIN authors a ON a.id = b.author_id "
+                "WHERE instr(lower(a.name), lower(?)) > 0 "
+                "ORDER BY b.id",
+                (name,),
+            ).fetchall()
+        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]
+
     def get_book(self, book_id: int) -> Book | None:
         with self._connection() as connection:
             row = connection.execute(

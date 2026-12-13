@@ -33,7 +33,8 @@ class TestVariants(unittest.TestCase):
                 session = self.opened(info.id)
                 self.assertEqual(session.catalog.list_books(), expected)
                 self.assertEqual(session.metrics()["sql_queries"], 101 if info.id == "antipattern" else 1)
-                self.assertEqual(info.supports_author_search, info.id == "baseline")
+                self.assertEqual(info.supports_author_search,
+                                 info.id in {"baseline", "antipattern", "antipattern_join"})
 
     def test_unavailable_and_unknown_variants_do_not_fall_back(self):
         info = {variant.id: variant for variant in list_variants()}

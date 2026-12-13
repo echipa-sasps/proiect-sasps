@@ -1,0 +1,16 @@
+--- /dev/null
++++ b/tests/test_extension_attempt.py
+@@ -0,0 +1,13 @@
++import unittest
++
++from antipattern.catalog import AntiPatternJoinCatalog
++from tests.test_author_search import AuthorSearchContract
++
++
++class TestMonolithAuthorSearch(AuthorSearchContract, unittest.TestCase):
++    factory = AntiPatternJoinCatalog
++
++    def test_search_is_one_sql_query(self):
++        self.catalog.reset_metrics()
++        self.catalog.search_by_author("Autor")
++        self.assertEqual(self.catalog.query_count, 1)

@@ -1,4 +1,4 @@
-"""Acceptanta reutilizabila a extensiei; momentan rulata numai pe baseline."""
+"""Acceptanta reutilizabila a extensiei, pe baseline si monolitele M2."""
 
 from contextlib import closing
 from pathlib import Path
@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from baseline.catalog import BaselineCatalog
+from antipattern.catalog import AntiPatternCatalog, AntiPatternJoinCatalog
 from catalog.data import create_database
 
 
@@ -49,4 +50,26 @@ class TestBaselineAuthorSearch(AuthorSearchContract, unittest.TestCase):
     def test_search_is_one_sql_query(self):
         self.catalog.reset_metrics()
         self.catalog.search_by_author("Autor")
+        self.assertEqual(self.catalog.query_count, 1)
+
+
+class TestMonolithAuthorSearch(AuthorSearchContract, unittest.TestCase):
+    factory = AntiPatternCatalog
+
+    def test_search_is_one_query_and_listing_keeps_n_plus_one(self):
+        self.catalog.search_by_author("Autor")
+        self.assertEqual(self.catalog.query_count, 1)
+        self.catalog.reset_metrics()
+        self.catalog.list_books()
+        self.assertEqual(self.catalog.query_count, 101)
+
+
+class TestJoinMonolithAuthorSearch(AuthorSearchContract, unittest.TestCase):
+    factory = AntiPatternJoinCatalog
+
+    def test_search_and_listing_use_one_query_each(self):
+        self.catalog.search_by_author("Autor")
+        self.assertEqual(self.catalog.query_count, 1)
+        self.catalog.reset_metrics()
+        self.catalog.list_books()
         self.assertEqual(self.catalog.query_count, 1)

@@ -189,6 +189,17 @@ class TestLaboratory(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.workspace(client, app).last.sample[0].title, "Mândrie și prejudecată")
 
+    def test_monoliths_expose_real_author_search_without_page_changes(self):
+        for variant in ("antipattern", "antipattern_join"):
+            with self.subTest(variant=variant):
+                self.post(command="select", variant=variant)
+                response = self.post(command="run", operation="search_by_author", query="AUSTEN")
+                report = self.workspace().last
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(report.success)
+                self.assertEqual(report.sql_queries, 1)
+                self.assertEqual(report.sample[0].title, "Mândrie și prejudecată")
+
     def test_reset_restores_data_and_recreates_cache_for_the_chosen_volume(self):
         self.post(command="select", variant="pattern_cache")
         self.post(command="run", operation="borrow_book", book_id=1)

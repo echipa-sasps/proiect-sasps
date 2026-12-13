@@ -4,11 +4,18 @@
 și să contribui la evaluarea efortului de modificare. Continui experiența cu
 varianta monolitică și cu izolarea cauzelor diferențelor de performanță.
 
+**Livrare implementată:** cele trei provider-e, teste de tranzacții/resurse și
+concurență, căutare după autor în ambele monolite și microbenchmark separat.
+Vezi [verificarea și reproducerea părții persoanei 2](verificare-raluca-m2.md).
+Integrarea provider-elor în serviciile finale rămâne la Stefan; modificările
+comparate și exemplul de tabel de efort sunt explicate separat în ghid.
+
 ## Ce avem deja pe partea ta
 
 Monolitul cu N+1 și controlul său cu JOIN sunt implementate și testate.
-Efectul N+1 a fost măsurat în pilot. În prezent, variantele folosesc conexiune
-per operație; Singleton și Object Pool sunt încă de realizat.
+Efectul N+1 a fost măsurat în pilot. Variantele M1 folosesc conexiune per
+operație. Singleton și Object Pool sunt acum disponibile ca mecanisme în
+`pattern/connections.py`, pentru integrarea M2 de către Stefan.
 
 ## Ce ai de făcut pentru M2
 

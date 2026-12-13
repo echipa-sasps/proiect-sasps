@@ -3,8 +3,10 @@
 Acest document fixează interfața la care se raportează fiecare membru. Diana
 poate implementa laboratorul și testele acum; colegii furnizează componente
 compatibile cu aceeași interfață. **Registrul și adaptoarele Dianei sunt acum
-implementate; provider-ele, constructorii Singleton/Pool și extensiile colegilor
-rămân de realizat.** Starea verificabilă este în
+implementate. Provider-ele persoanei 2 și căutarea în monolite sunt acum
+implementate; constructorii serviciilor Singleton/Pool și extensiile celorlalte
+componente rămân de realizat.** Vezi și
+[verificarea persoanei 2](verificare-raluca-m2.md). Starea părții Dianei este în
 [ghidul Dianei](verificare-diana-m2.md). Aceste API-uri nu existau în M1.
 
 ## 1. Identificatorii variantelor
