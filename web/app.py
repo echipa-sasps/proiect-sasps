@@ -157,7 +157,8 @@ def create_app(database: Path, *, catalog_factory=BaselineCatalog, registry=None
     def results():
         if summary_paths is None:
             root = Path(__file__).resolve().parents[1] / "rezultate"
-            paths = [root / "etapa1-sumar.csv", *sorted((root / "etapa2").rglob("*sumar*.csv"))]
+            paths = [root / "etapa1-sumar.csv", *sorted((root / "etapa2").rglob("*sumar*.csv")),
+                     *sorted((root / "etapa2" / "persoana4").rglob("*-summary.csv"))]
         else:
             paths = summary_paths
         return render_template("results.html", sources=load_summaries(paths))

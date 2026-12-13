@@ -35,7 +35,8 @@ comună M2, inclusiv componente și rezultate încă așteptate de la colegi.
 Provider-ele persoanei 2 și integrarea persoanei 3 sunt acum disponibile.
 Pentru concurență pe serviciile reale și metricile Radon, folosiți
 [comenzile persoanei 3](verificare-stefan-m2.md). Benchmark-ul comun al
-persoanei 4 rămâne separat de aceste verificări și probe de integrare.
+persoanei 4 este acum implementat și rămâne separat de aceste probe de integrare;
+vezi [comanda comună și analiza](verificare-giulia-m2.md).
 
 ## Când este gata partea Dianei
 

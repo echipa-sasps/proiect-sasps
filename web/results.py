@@ -7,7 +7,7 @@ from pathlib import Path
 
 REQUIRED = {"variant", "books", "scenario", "samples", "median_ms", "mean_ms",
             "stdev_ms", "min_ms", "max_ms", "median_peak_python_kib", "sql_queries"}
-DIMENSIONS = ("run_id", "commit", "workers", "connection_policy", "pool_size", "cache_state")
+DIMENSIONS = ("run_id", "commit", "workers", "connection_policy", "pool_size", "cache_state", "operations", "iterations")
 
 
 def load_summaries(paths):

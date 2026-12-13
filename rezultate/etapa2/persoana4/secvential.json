@@ -1,0 +1,49 @@
+{
+  "run_id": "de54e0542eeb450d9211f71730c24ec6",
+  "started_utc": "2026-12-13T17:08:04.960822+00:00",
+  "python": "3.13.1",
+  "sqlite": "3.31.1",
+  "platform": "Linux-5.10.16.3-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+  "source_sha256": {
+    "benchmark/sequential.py": "991a2e006b367ba5d830a1f6deb0bcc70ce2e2a40e9b288a2e1149267536a552",
+    "benchmark/summarize.py": "4b35f23f54dafec122cf443a11bc72110c939d2a3cb1cb075f42f07bf54bf934",
+    "benchmark/metadata.py": "1635828bde6880a46dc975233ef513315cdf823e0ce5d508180e1595e5f11554",
+    "baseline/catalog.py": "c98162886de476e803cfed9ca4459cb721c5ea89b44a0a18e2ea3d057184d9c6",
+    "antipattern/catalog.py": "73f3a405dd3e8013f3dbef487636071972df56c919c65cf4e6b582c3a7aa19a6",
+    "catalog/data.py": "09d2b8891fa80fe6a8bd4f90f1632662dd4fa3b79cdc181fbd44fa4bba4e9a52",
+    "catalog/variants.py": "7162252dc11fe563bbe9029478b4c31646739e6dff78af91e3c0ab8d5acf7dc5",
+    "pattern/cache_proxy.py": "958385553e1530920e39a1ccd6f18fc1c2fc71b6639fb418bbb72b0b0ee93f20",
+    "pattern/connections.py": "98a53fd56811d05187be56618a30ad57805630865634a6a5ec919c0d85df4a06",
+    "pattern/repository.py": "827f6130c806c967b72f6ec6cd5153dcf96fce4d9b03f56d87d230993c872255",
+    "pattern/service.py": "1501d45c9d84d38a051446abb8897a5aaff8a43cf9b4cce7db5409fef4557aca"
+  },
+  "commit": "d6116c8387449c19566ca448c2b9554350920670",
+  "worktree_dirty": true,
+  "sizes": [
+    100,
+    1000,
+    10000,
+    50000
+  ],
+  "repeats": 10,
+  "operations": 32,
+  "variants": [
+    "baseline",
+    "antipattern",
+    "antipattern_join",
+    "pattern",
+    "pattern_cache"
+  ],
+  "database_location": "/tmp",
+  "pool_size": 4,
+  "journal_mode": "delete",
+  "memory": "separate session; starts before cache warmup; retained excludes returned result",
+  "cache_capacity": "unbounded",
+  "warmup": "same requested IDs; clear cache for cold",
+  "scenario_units": {
+    "read_write": "operations cycles, 5 catalog calls per cycle",
+    "get_book_*": "operations catalog calls",
+    "general": "one catalog call"
+  },
+  "completed_utc": "2026-12-13T17:09:53.617524+00:00"
+}

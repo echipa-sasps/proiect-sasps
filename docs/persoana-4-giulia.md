@@ -4,6 +4,11 @@
 în ce condiții ajută cache-ul și să transformi măsurătorile în comparații
 explicabile. Păstrezi împreună rularea, sumarizarea și analiza rezultatelor.
 
+**Livrare tehnică M2:** API-ul cache-ului, delegarea căutării după autor,
+benchmark-ul comun, verificarea invalidării, graficele și sinteza sunt
+implementate. Vezi [verificarea și reproducerea persoanei 4](verificare-giulia-m2.md).
+Timpii activi ai extensiei lipsesc din sursele echipei și rămân necompletați.
+
 ## Ce avem deja pe partea ta
 
 Există Proxy-ul pentru detaliile cărților, invalidarea după modificări făcute

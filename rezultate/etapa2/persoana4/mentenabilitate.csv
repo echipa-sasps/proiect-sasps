@@ -1,0 +1,8 @@
+scope,scope_kind,loc,lloc,sloc,comments,multi,blank,single_comments,classes,functions,cc_mean,cc_max,maintainability_index,mi_rank
+antipattern/catalog.py,module,126,65,93,5,8,18,7,2,11,1.9090909090909092,3,64.23826361082139,A
+pattern/repository.py,module,102,76,73,1,4,21,4,2,18,1.4444444444444444,4,56.072288690548184,A
+pattern/service.py,module,164,121,118,3,14,27,5,2,16,2.125,6,53.85806652901316,A
+pattern/connections.py,module,223,175,170,5,15,30,8,5,18,2.9444444444444446,12,43.80849197730675,A
+monolith_join_effective,effective_class,86,47,74,3,0,9,3,1,10,1.8,3,59.74670963682472,A
+repository_facade_core,effective_classes,164,128,136,3,0,24,4,2,24,1.875,6,38.898229391703595,A
+layered_with_connection_infrastructure,modules_combined,493,372,361,9,33,82,17,9,52,2.173076923076923,12,26.63528492689373,A

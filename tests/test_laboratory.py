@@ -192,7 +192,7 @@ class TestLaboratory(unittest.TestCase):
         self.assertEqual(self.workspace(client, app).last.sample[0].title, "Mândrie și prejudecată")
 
     def test_monoliths_expose_real_author_search_without_page_changes(self):
-        for variant in ("antipattern", "antipattern_join"):
+        for variant in ("antipattern", "antipattern_join", "pattern_cache"):
             with self.subTest(variant=variant):
                 self.post(command="select", variant=variant)
                 response = self.post(command="run", operation="search_by_author", query="AUSTEN")
@@ -243,9 +243,10 @@ class TestLaboratory(unittest.TestCase):
         self.assertEqual(self.workspace().last.error_type, "CatalogError")
         self.assertEqual(self.workspace().last.sql_queries, 1)
         self.post(command="select", variant="pattern_cache")
-        self.post(command="run", operation="search_by_author", query="Austen")
-        self.assertEqual(self.workspace().last.error_type, "NotImplementedError")
-        self.assertEqual(self.workspace().last.sql_queries, 0)
+        with patch("pattern.cache_proxy.CachingBookRepository.search_by_author", None):
+            self.post(command="run", operation="search_by_author", query="Austen")
+            self.assertEqual(self.workspace().last.error_type, "NotImplementedError")
+            self.assertEqual(self.workspace().last.sql_queries, 0)
 
     def test_csrf_validation_and_post_redirect_get(self):
         self.assertEqual(self.client.post("/laborator", data={"command": "reset"}).status_code, 400)

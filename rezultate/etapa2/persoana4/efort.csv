@@ -1,0 +1,5 @@
+person,variant,order,base_commit,active_minutes,acceptance_tests,regression_tests,application_files,application_added_lines,application_removed_lines,tests_files,tests_added_lines,tests_removed_lines
+persoana2,monolit,1,1a3234ce147fcc6900df7ca21613287d5a54e62e,,4,25,1,12,0,1,13,0
+persoana2,repository-facade,2,1a3234ce147fcc6900df7ca21613287d5a54e62e,,4,25,2,7,0,1,13,0
+persoana3,repository-facade,1,1a3234ce147fcc6900df7ca21613287d5a54e62e,,4,25,2,7,0,1,12,0
+persoana3,monolit,2,1a3234ce147fcc6900df7ca21613287d5a54e62e,,4,25,1,11,0,1,12,0

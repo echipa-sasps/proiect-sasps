@@ -23,8 +23,9 @@ Resetarea contoarelor este permisă numai între loturi și păstrează datele.
 Facade: subșir literal, ignorare a cazului ASCII, ordine după ID și stare
 actuală după scrieri. Șirul gol întoarce toate cărțile. Registrul activează
 automat `pattern_singleton` și `pattern_pool` în laborator. Toate cele trei
-variante pe straturi permit căutarea după autor; Proxy-ul rămâne responsabilitatea
-persoanei 4 și nu primește o implementare provizorie prin filtrare.
+variante pe straturi permit căutarea după autor. Extensia ulterioară a persoanei
+4 expune acum aceeași căutare prin delegare în Proxy;
+vezi [evaluarea comună](verificare-giulia-m2.md).
 
 ## Comenzi pentru WSL
 
@@ -74,7 +75,7 @@ nu este numărat ca succes. CLI-ul întoarce cod de eroare dacă un lot eșueaz�
 Aceste verificări acoperă inclusiv accesul simultan la patru conexiuni,
 închiderea în timpul unei operații și resetarea demonstrației din UI.
 
-Verificarea întregului proiect: **189 de teste trecute**. Seria arhivată în
+Verificarea la livrarea persoanei 3: **189 de teste trecute**. Seria arhivată în
 `rezultate/etapa2/persoana3/concurenta.csv` conține **180 de probe**, cu
 54.000 de apeluri reușite în trecerile cronometrate, zero erori și zero stări
 finale incorecte. Trecerile separate de memorie au trecut aceleași verificări.

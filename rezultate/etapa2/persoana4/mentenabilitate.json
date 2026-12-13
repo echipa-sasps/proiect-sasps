@@ -1,0 +1,1072 @@
+{
+  "metadata": {
+    "run_id": "d10ffba93fa543708e8cf04a9f841ec2",
+    "started_utc": "2026-12-13T17:12:12.961006+00:00",
+    "python": "3.13.1",
+    "sqlite": "3.31.1",
+    "platform": "Linux-5.10.16.3-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+    "source_sha256": {
+      "antipattern/catalog.py": "73f3a405dd3e8013f3dbef487636071972df56c919c65cf4e6b582c3a7aa19a6",
+      "pattern/repository.py": "827f6130c806c967b72f6ec6cd5153dcf96fce4d9b03f56d87d230993c872255",
+      "pattern/service.py": "1501d45c9d84d38a051446abb8897a5aaff8a43cf9b4cce7db5409fef4557aca",
+      "pattern/connections.py": "98a53fd56811d05187be56618a30ad57805630865634a6a5ec919c0d85df4a06",
+      "benchmark/maintainability.py": "48ee1ac9a17cead89470b10e68394c37cb00cf9c5b578853d782aea350fe481a",
+      "benchmark/metadata.py": "1635828bde6880a46dc975233ef513315cdf823e0ce5d508180e1595e5f11554"
+    },
+    "commit": "d6116c8387449c19566ca448c2b9554350920670",
+    "worktree_dirty": true,
+    "radon": "6.0.1",
+    "scope_notes": {
+      "modules": "original file source; shared connections reported separately",
+      "monolith_join_effective": "inherited methods with final JOIN override; no unused N+1 list method",
+      "repository_facade_core": "effective BookRepository and LibraryService; provider is a separate dependency",
+      "layered_with_connection_infrastructure": "all three modules, including Singleton/Pool and protocols",
+      "mi": "Radon mi_visit with multi=True; combined MI recomputed, never averaged across files",
+      "cc": "functions/methods counted once; class average blocks excluded from CC aggregates",
+      "limitation": "more lifecycle/concurrency features in layered infrastructure; not equal functionality to M1 monolith"
+    }
+  },
+  "scopes": {
+    "antipattern/catalog.py": {
+      "kind": "module",
+      "source": "\"\"\"Implementare monolitica (God Object) cu interogari N+1 si controlul sau cu JOIN.\n\nResponsabilitati amestecate intentionat in aceeasi clasa (AntiPatternCatalog):\n1. Gestionarea ciclului de viata al conexiunii SQLite (deschidere/inchidere per operatie).\n2. Instrumentarea si contorizarea instructiunilor SQL executate (query_count).\n3. Scrierea si executia directa a interogarilor SQL pentru carti si autori.\n4. Maparea randurilor SQL la obiectele de domeniu Book.\n5. Validarea si aplicarea regulilor de imprumut si returnare direct peste baza de date.\n\"\"\"\n\nfrom contextlib import contextmanager\nfrom pathlib import Path\nimport sqlite3\n\nfrom catalog.contract import Book, CatalogError\n\n\nclass AntiPatternCatalog:\n    \"\"\"Monolit God Object care executa N+1 interogari la listarea cartilor.\"\"\"\n\n    def __init__(self, database: Path):\n        self.database = Path(database)\n        self.query_count = 0\n\n    def reset_metrics(self) -> None:\n        self.query_count = 0\n\n    def _trace(self, statement: str) -> None:\n        tokens = statement.strip().split()\n        if tokens and tokens[0].upper() not in {\"BEGIN\", \"COMMIT\", \"ROLLBACK\"}:\n            self.query_count += 1\n\n    @contextmanager\n    def _connection(self):\n        # Conexiune per operatie, constanta in toate variantele etapei 1.\n        connection = sqlite3.connect(f\"{self.database.resolve().as_uri()}?mode=rw\", uri=True)\n        connection.set_trace_callback(self._trace)\n        try:\n            with connection:\n                yield connection\n        finally:\n            connection.close()\n\n    def list_books(self) -> list[Book]:\n        # Anti-pattern N+1: 1 SELECT pentru lista de carti + N SELECT-uri pentru autori,\n        # inclusiv atunci cand acelasi autor apare la mai multe carti.\n        with self._connection() as connection:\n            book_rows = connection.execute(\n                \"SELECT id, title, author_id, available FROM books ORDER BY id\"\n            ).fetchall()\n            books: list[Book] = []\n            for book_id, title, author_id, available in book_rows:\n                author_row = connection.execute(\n                    \"SELECT name FROM authors WHERE id = ?\",\n                    (author_id,),\n                ).fetchone()\n                author_name = author_row[0] if author_row is not None else \"\"\n                books.append(Book(book_id, title, author_name, bool(available)))\n            return books\n\n    def search_books(self, title: str) -> list[Book]:\n        # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"WHERE instr(lower(b.title), lower(?)) > 0 \"\n                \"ORDER BY b.id\",\n                (title,),\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def search_by_author(self, name: str) -> list[Book]:\n        # Extensie M2 comuna ambelor monolite; N+1 ramane la listare.\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"WHERE instr(lower(a.name), lower(?)) > 0 \"\n                \"ORDER BY b.id\",\n                (name,),\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def get_book(self, book_id: int) -> Book | None:\n        with self._connection() as connection:\n            row = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"WHERE b.id = ?\",\n                (book_id,),\n            ).fetchone()\n        if row is None:\n            return None\n        return Book(row[0], row[1], row[2], bool(row[3]))\n\n    def borrow_book(self, book_id: int) -> None:\n        with self._connection() as connection:\n            cursor = connection.execute(\n                \"UPDATE books SET available = 0 WHERE id = ? AND available = 1\",\n                (book_id,),\n            )\n            if cursor.rowcount != 1:\n                raise CatalogError(\"Carte inexistenta sau deja imprumutata\")\n\n    def return_book(self, book_id: int) -> None:\n        with self._connection() as connection:\n            cursor = connection.execute(\n                \"UPDATE books SET available = 1 WHERE id = ? AND available = 0\",\n                (book_id,),\n            )\n            if cursor.rowcount != 1:\n                raise CatalogError(\"Carte inexistenta sau deja disponibila\")\n\n\nclass AntiPatternJoinCatalog(AntiPatternCatalog):\n    \"\"\"Control experimental monolitic: pastreaza God Object-ul, dar inlocuieste N+1 cu JOIN la listare.\"\"\"\n\n    def list_books(self) -> list[Book]:\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"ORDER BY b.id\"\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n",
+      "raw": {
+        "loc": 126,
+        "lloc": 65,
+        "sloc": 93,
+        "comments": 5,
+        "multi": 8,
+        "blank": 18,
+        "single_comments": 7
+      },
+      "classes": 2,
+      "functions": 11,
+      "cc_mean": 1.9090909090909092,
+      "cc_max": 3,
+      "maintainability_index": 64.23826361082139,
+      "mi_rank": "A",
+      "functions_detail": [
+        {
+          "name": "AntiPatternCatalog.__init__",
+          "line": 21,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog.reset_metrics",
+          "line": 25,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog._trace",
+          "line": 28,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog._connection",
+          "line": 34,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog.list_books",
+          "line": 44,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog.search_books",
+          "line": 61,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog.search_by_author",
+          "line": 73,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog.get_book",
+          "line": 85,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog.borrow_book",
+          "line": 97,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternCatalog.return_book",
+          "line": 106,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.list_books",
+          "line": 119,
+          "complexity": 2,
+          "rank": "A"
+        }
+      ]
+    },
+    "pattern/repository.py": {
+      "kind": "module",
+      "source": "\"\"\"Pattern-ul Repository pentru accesul la datele cartilor din SQLite.\n\nIzoleaza SQL-ul si maparea la Book. Provider-ul injectabil gestioneaza\nconexiunile si instrumentarea, fara schimbarea interogarilor intre politici.\n\"\"\"\n\nfrom contextlib import contextmanager\nfrom pathlib import Path\nfrom threading import Lock\nfrom typing import Protocol\n\nfrom catalog.contract import Book\nfrom pattern.connections import ConnectionProvider, PerOperationProvider\n\n\nclass Repository(Protocol):\n    \"\"\"Contractul comun pentru BookRepository si Proxy-ul cu cache (Persoana 4).\"\"\"\n\n    query_count: int\n\n    def reset_metrics(self) -> None: ...\n    def list_books(self) -> list[Book]: ...\n    def search_books(self, title: str) -> list[Book]: ...\n    def search_by_author(self, name: str) -> list[Book]: ...\n    def get_book(self, book_id: int) -> Book | None: ...\n    def set_available(self, book_id: int, available: bool) -> bool: ...\n\n\nclass BookRepository:\n    \"\"\"Repository SQLite: contine tot SQL-ul si maparea la Book, folosind JOIN.\"\"\"\n\n    def __init__(self, database: Path, *, provider: ConnectionProvider | None = None):\n        self.database = Path(database)\n        if provider is not None and provider.database.resolve() != self.database.resolve():\n            raise ValueError(\"Repository-ul si provider-ul trebuie sa foloseasca aceeasi baza\")\n        self.provider = provider if provider is not None else PerOperationProvider(self.database)\n        self._owns_provider = provider is None\n        self._closed = False\n        self._lock = Lock()\n\n    def _check_open(self) -> None:\n        if self._closed:\n            raise RuntimeError(\"Repository-ul este inchis\")\n\n    @property\n    def query_count(self) -> int:\n        with self._lock:\n            self._check_open()\n            return self.provider.query_count\n\n    def reset_metrics(self) -> None:\n        with self._lock:\n            self._check_open()\n            self.provider.reset_metrics()\n\n    def close(self) -> None:\n        with self._lock:\n            if self._closed:\n                return\n            if self._owns_provider:\n                self.provider.close()\n            self._closed = True\n\n    @contextmanager\n    def _connection(self):\n        with self._lock:\n            self._check_open()\n        with self.provider.connection() as connection:\n            yield connection\n\n    def _read(self, condition: str = \"\", parameters: tuple = ()) -> list[Book]:\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                + condition + \" ORDER BY b.id\",\n                parameters,\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def list_books(self) -> list[Book]:\n        return self._read()\n\n    def search_books(self, title: str) -> list[Book]:\n        # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.\n        return self._read(\"WHERE instr(lower(b.title), lower(?)) > 0\", (title,))\n\n    def search_by_author(self, name: str) -> list[Book]:\n        return self._read(\"WHERE instr(lower(a.name), lower(?)) > 0\", (name,))\n\n    def get_book(self, book_id: int) -> Book | None:\n        books = self._read(\"WHERE b.id = ?\", (book_id,))\n        return books[0] if books else None\n\n    def set_available(self, book_id: int, available: bool) -> bool:\n        \"\"\"Actualizare conditionata atomica; returneaza True daca exact un rand a fost modificat.\"\"\"\n        with self._connection() as connection:\n            cursor = connection.execute(\n                \"UPDATE books SET available = ? WHERE id = ? AND available = ?\",\n                (int(available), book_id, int(not available)),\n            )\n            return cursor.rowcount == 1\n",
+      "raw": {
+        "loc": 102,
+        "lloc": 76,
+        "sloc": 73,
+        "comments": 1,
+        "multi": 4,
+        "blank": 21,
+        "single_comments": 4
+      },
+      "classes": 2,
+      "functions": 18,
+      "cc_mean": 1.4444444444444444,
+      "cc_max": 4,
+      "maintainability_index": 56.072288690548184,
+      "mi_rank": "A",
+      "functions_detail": [
+        {
+          "name": "Repository.reset_metrics",
+          "line": 21,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.list_books",
+          "line": 22,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.search_books",
+          "line": 23,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.search_by_author",
+          "line": 24,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.get_book",
+          "line": 25,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.set_available",
+          "line": 26,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.__init__",
+          "line": 32,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._check_open",
+          "line": 41,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.query_count",
+          "line": 46,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.reset_metrics",
+          "line": 51,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.close",
+          "line": 56,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._connection",
+          "line": 65,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._read",
+          "line": 71,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.list_books",
+          "line": 81,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.search_books",
+          "line": 84,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.search_by_author",
+          "line": 88,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.get_book",
+          "line": 91,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.set_available",
+          "line": 95,
+          "complexity": 1,
+          "rank": "A"
+        }
+      ]
+    },
+    "pattern/service.py": {
+      "kind": "module",
+      "source": "\"\"\"Pattern-ul Facade (LibraryService) peste nivelul Repository.\n\nRolul Facade in aceasta arhitectura:\n- Ofera clientilor (UI, teste, benchmark) interfata unica Catalog, ascunzand\n  implementarea accesului la date (BookRepository sau un Proxy cu cache).\n- Coordoneaza operatiile de domeniu (imprumut si returnare) si transforma\n  rezultatul actualizarilor conditionate din repository in exceptii de domeniu\n  (CatalogError), fara a contine instructiuni SQL.\n- Permite injectarea unui Repository alternativ (ex. Proxy-ul cu cache al\n  Persoanei 4) fara modificarea codului client.\n\nObservatie metodologica (etapa 1):\nIn absenta cache-ului sau a mai multor surse de date, serviciul deleaga citirile\ndirect catre un singur repository; costul acestei separari (indirestie suplimentara\nsi numar de clase) este masurat explicit fata de BaselineCatalog si AntiPatternJoinCatalog.\n\"\"\"\n\nfrom contextlib import contextmanager\nfrom pathlib import Path\nfrom threading import Condition, RLock\n\nfrom catalog.contract import Book, CatalogError\nfrom pattern.connections import ConnectionProvider, PoolConnectionProvider, SingletonConnectionProvider\nfrom pattern.repository import BookRepository, Repository\n\n\nclass _ProviderOwner:\n    \"\"\"Coordoneaza serviciile care detin aceeasi instanta Singleton.\"\"\"\n\n    _lock = RLock()\n    _owners: dict[ConnectionProvider, int] = {}\n\n    def __init__(self, provider: ConnectionProvider):\n        self.provider = provider\n        self._closed = False\n        with self._lock:\n            self._owners[provider] = self._owners.get(provider, 0) + 1\n\n    def close(self) -> None:\n        with self._lock:\n            if self._closed:\n                return\n            count = self._owners[self.provider]\n            if count == 1:\n                self.provider.close()\n                del self._owners[self.provider]\n            else:\n                self._owners[self.provider] = count - 1\n            self._closed = True\n\n\nclass LibraryService:\n    \"\"\"Facade care coordoneaza operatiile catalogului fara a contine SQL.\"\"\"\n\n    def __init__(self, database: Path, *, repository: Repository | None = None,\n                 provider: ConnectionProvider | None = None):\n        if repository is not None and provider is not None:\n            raise ValueError(\"Injecteaza un repository sau un provider, nu ambele\")\n        self.database = Path(database)\n        self.repository: Repository = (\n            repository if repository is not None else BookRepository(self.database, provider=provider)\n        )\n        # Repository-urile care imprumuta provider-ul nu il inchid independent.\n        self._resource = (_ProviderOwner(provider) if provider is not None\n                          else self.repository if repository is None else None)\n        self._condition = Condition()\n        self._active = 0\n        self._closing = False\n        self._closed = False\n\n    def _check_open(self) -> None:\n        if self._closed or self._closing:\n            raise RuntimeError(\"Serviciul bibliotecii este inchis\")\n\n    @contextmanager\n    def _operation(self):\n        # Lock-ul protejeaza ciclul de viata; SQL-ul ramane concurent in pool.\n        with self._condition:\n            self._check_open()\n            self._active += 1\n        try:\n            yield\n        finally:\n            with self._condition:\n                self._active -= 1\n                self._condition.notify_all()\n\n    def close(self) -> None:\n        with self._condition:\n            self._condition.wait_for(lambda: not self._closing)\n            if self._closed:\n                return\n            self._closing = True\n            try:\n                self._condition.wait_for(lambda: self._active == 0)\n                if self._resource is not None:\n                    self._resource.close()\n                self._closed = True\n            finally:\n                self._closing = False\n                self._condition.notify_all()\n\n    @property\n    def query_count(self) -> int:\n        with self._condition:\n            self._check_open()\n            return self.repository.query_count\n\n    def reset_metrics(self) -> None:\n        with self._condition:\n            self._check_open()\n            if self._active:\n                raise RuntimeError(\"Contoarele se reseteaza numai intre operatii/loturi\")\n            self.repository.reset_metrics()\n\n    def list_books(self) -> list[Book]:\n        with self._operation():\n            return self.repository.list_books()\n\n    def search_books(self, title: str) -> list[Book]:\n        with self._operation():\n            return self.repository.search_books(title)\n\n    def search_by_author(self, name: str) -> list[Book]:\n        with self._operation():\n            method = getattr(self.repository, \"search_by_author\", None)\n            if not callable(method):\n                raise NotImplementedError(\"Cautarea dupa autor nu este implementata de repository\")\n            return method(name)\n\n    def get_book(self, book_id: int) -> Book | None:\n        with self._operation():\n            return self.repository.get_book(book_id)\n\n    def borrow_book(self, book_id: int) -> None:\n        with self._operation():\n            if not self.repository.set_available(book_id, False):\n                raise CatalogError(\"Carte inexistenta sau deja imprumutata\")\n\n    def return_book(self, book_id: int) -> None:\n        with self._operation():\n            if not self.repository.set_available(book_id, True):\n                raise CatalogError(\"Carte inexistenta sau deja disponibila\")\n\n\ndef create_singleton_service(database: Path) -> LibraryService:\n    # Constructia si retinerea sunt atomice fata de ultimul close().\n    with _ProviderOwner._lock:\n        provider = SingletonConnectionProvider(database)\n        try:\n            return LibraryService(database, provider=provider)\n        except BaseException:\n            if provider not in _ProviderOwner._owners:\n                provider.close()\n            raise\n\n\ndef create_pool_service(database: Path, *, pool_size: int = 4) -> LibraryService:\n    provider = PoolConnectionProvider(database, pool_size=pool_size)\n    try:\n        return LibraryService(database, provider=provider)\n    except BaseException:\n        provider.close()\n        raise\n",
+      "raw": {
+        "loc": 164,
+        "lloc": 121,
+        "sloc": 118,
+        "comments": 3,
+        "multi": 14,
+        "blank": 27,
+        "single_comments": 5
+      },
+      "classes": 2,
+      "functions": 16,
+      "cc_mean": 2.125,
+      "cc_max": 6,
+      "maintainability_index": 53.85806652901316,
+      "mi_rank": "A",
+      "functions_detail": [
+        {
+          "name": "create_singleton_service",
+          "line": 146,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "create_pool_service",
+          "line": 158,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "_ProviderOwner.__init__",
+          "line": 33,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ProviderOwner.close",
+          "line": 39,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.__init__",
+          "line": 55,
+          "complexity": 6,
+          "rank": "B"
+        },
+        {
+          "name": "LibraryService._check_open",
+          "line": 71,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService._operation",
+          "line": 76,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.close",
+          "line": 88,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.query_count",
+          "line": 104,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.reset_metrics",
+          "line": 109,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.list_books",
+          "line": 116,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.search_books",
+          "line": 120,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.search_by_author",
+          "line": 124,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.get_book",
+          "line": 131,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.borrow_book",
+          "line": 135,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.return_book",
+          "line": 140,
+          "complexity": 2,
+          "rank": "A"
+        }
+      ]
+    },
+    "pattern/connections.py": {
+      "kind": "module",
+      "source": "\"\"\"Mecanisme SQLite M2: aceleasi tranzactii, politici diferite de reutilizare.\n\nConexiunea este imprumutata exclusiv pana la iesirea din context (inclusiv\ncommit/rollback). Clientul nu o inchide si nu o pastreaza in afara contextului.\nProvider-ul este detinut si inchis de serviciu, dupa terminarea workerilor.\n\"\"\"\n\nfrom collections import deque\nfrom contextlib import contextmanager\nimport math\nfrom pathlib import Path\nimport re\nimport sqlite3\nfrom threading import Condition, Lock, local\nfrom time import monotonic\nfrom typing import ContextManager, Iterator, Protocol\n\n\nclass ConnectionProvider(Protocol):\n    database: Path\n\n    @property\n    def query_count(self) -> int: ...\n    def connection(self, *, timeout: float | None = None) -> ContextManager[sqlite3.Connection]: ...\n    def reset_metrics(self) -> None: ...\n    def close(self) -> None: ...\n\n\ndef _timeout(value: float) -> float:\n    if isinstance(value, bool) or not isinstance(value, (int, float)):\n        raise ValueError(\"Timeout-ul trebuie sa fie un numar finit nenegativ\")\n    if not math.isfinite(value) or value < 0:\n        raise ValueError(\"Timeout-ul trebuie sa fie un numar finit nenegativ\")\n    return float(value)\n\n\nclass _ConnectionProvider:\n    def __init__(self, database: Path, *, timeout: float = 5.0,\n                 sqlite_timeout: float = 5.0):\n        self.database = Path(database).resolve()\n        self.timeout = _timeout(timeout)\n        self.sqlite_timeout = _timeout(sqlite_timeout)\n        self._condition = Condition()\n        self._metrics_lock = Lock()\n        self._local = local()\n        self._query_count = 0\n        self._active = 0\n        self._closing = False\n        self._closed = False\n        self._persistent = False\n        self._available: deque[sqlite3.Connection] = deque()\n\n    @property\n    def query_count(self) -> int:\n        with self._metrics_lock:\n            return self._query_count\n\n    def reset_metrics(self) -> None:\n        # Resetarea este permisa numai intre operatii/loturi, fara a schimba datele.\n        with self._condition:\n            self._check_open()\n            if self._active:\n                raise RuntimeError(\"Contoarele se reseteaza numai intre operatii/loturi\")\n            with self._metrics_lock:\n                self._query_count = 0\n\n    def _trace(self, statement: str) -> None:\n        # Comentariile SQL pot preceda inclusiv instructiunile de tranzactie.\n        statement = re.sub(r\"\\A(?:\\s+|--[^\\n]*(?:\\n|$)|/\\*.*?\\*/)*\", \"\",\n                           statement, flags=re.DOTALL)\n        tokens = statement.split(None, 1)\n        if tokens and tokens[0].upper() not in {\n            \"BEGIN\", \"COMMIT\", \"END\", \"ROLLBACK\", \"SAVEPOINT\", \"RELEASE\",\n        }:\n            with self._metrics_lock:\n                self._query_count += 1\n\n    def _connect(self) -> sqlite3.Connection:\n        # mode=rw evita crearea accidentala a unei baze goale la o cale gresita.\n        connection = sqlite3.connect(\n            f\"{self.database.as_uri()}?mode=rw\", uri=True,\n            timeout=self.sqlite_timeout, check_same_thread=False,\n        )\n        try:\n            connection.execute(\"PRAGMA foreign_keys = ON\")\n            connection.set_trace_callback(self._trace)\n        except BaseException:\n            connection.close()\n            raise\n        return connection\n\n    def _prepare(self, capacity: int) -> None:\n        self._persistent = True\n        try:\n            for _ in range(capacity):\n                self._available.append(self._connect())\n        except BaseException:\n            for connection in self._available:\n                connection.close()\n            self._available.clear()\n            self._closed = True\n            raise\n\n    def _check_open(self) -> None:\n        if self._closed or self._closing:\n            raise RuntimeError(\"Provider-ul de conexiuni este inchis\")\n\n    @contextmanager\n    def connection(self, *, timeout: float | None = None) -> Iterator[sqlite3.Connection]:\n        \"\"\"Achizitie limitata de timeout; separat de asteptarea lock-ului SQLite.\n\n        TimeoutError indica lipsa unei conexiuni libere; sqlite3.OperationalError\n        poate indica blocarea bazei. Contexturile imbricate in acelasi fir sunt\n        respinse pentru a evita deadlock-ul unei tranzactii cu ea insasi.\n        \"\"\"\n        if getattr(self._local, \"active\", False):\n            raise RuntimeError(\"Contexturile de conexiune nu pot fi imbricate in acelasi fir\")\n        wait_timeout = self.timeout if timeout is None else _timeout(timeout)\n        deadline = monotonic() + wait_timeout\n        with self._condition:\n            self._check_open()\n            while self._persistent and not self._available:\n                remaining = deadline - monotonic()\n                if remaining <= 0:\n                    raise TimeoutError(\"Nu exista o conexiune disponibila in timpul alocat\")\n                self._condition.wait(remaining)\n                self._check_open()\n            connection = self._available.popleft() if self._persistent else None\n            self._active += 1\n        self._local.active = True\n        try:\n            if connection is None:\n                connection = self._connect()\n            # sqlite3 face rollback si daca esueaza commit-ul (ex. FK amanata).\n            with connection:\n                yield connection\n        finally:\n            try:\n                if connection is not None and not self._persistent:\n                    connection.close()\n            finally:\n                with self._condition:\n                    if connection is not None and self._persistent:\n                        self._available.append(connection)\n                    self._active -= 1\n                    self._local.active = False\n                    self._condition.notify_all()\n\n    def close(self) -> None:\n        \"\"\"Opreste achizitiile, asteapta tranzactiile active si inchide resursele.\"\"\"\n        if getattr(self._local, \"active\", False):\n            raise RuntimeError(\"close() se apeleaza dupa iesirea din contextul conexiunii\")\n        with self._condition:\n            self._condition.wait_for(lambda: not self._closing)\n            if self._closed:\n                return\n            self._closing = True\n            self._condition.notify_all()\n            try:\n                self._condition.wait_for(lambda: self._active == 0)\n                while self._available:\n                    self._available.popleft().close()\n                self._closed = True\n            finally:\n                self._closing = False\n                self._condition.notify_all()\n\n\nclass PerOperationProvider(_ConnectionProvider):\n    \"\"\"O conexiune noua per context; inchisa dupa commit/rollback.\"\"\"\n\n\nclass SingletonConnectionProvider(_ConnectionProvider):\n    \"\"\"O instanta si o conexiune per cale canonica si configuratie.\n\n    Apelurile constructorului cu aceeasi cheie impart resursa si contoarele;\n    un singur proprietar coordoneaza close(). Nu este un singleton global\n    pentru baze diferite si nici intre procese.\n    \"\"\"\n\n    _instances: dict[tuple, \"SingletonConnectionProvider\"] = {}\n    _registry_lock = Lock()\n\n    def __new__(cls, database: Path, *, timeout: float = 5.0,\n                sqlite_timeout: float = 5.0):\n        key = (cls, Path(database).resolve(), _timeout(timeout), _timeout(sqlite_timeout))\n        with cls._registry_lock:\n            instance = cls._instances.get(key)\n            if instance is not None and not instance._closed:\n                if instance._closing:\n                    raise RuntimeError(\"Singleton-ul este in curs de inchidere\")\n                return instance\n            instance = super().__new__(cls)\n            _ConnectionProvider.__init__(instance, key[1], timeout=key[2], sqlite_timeout=key[3])\n            instance._prepare(1)\n            instance._registry_key = key\n            cls._instances[key] = instance\n            return instance\n\n    def __init__(self, database: Path, *, timeout: float = 5.0,\n                 sqlite_timeout: float = 5.0):\n        # Initializarea are loc o singura data, sub lock-ul registrului.\n        pass\n\n    def close(self) -> None:\n        try:\n            super().close()\n        finally:\n            with self._registry_lock:\n                if self._closed and self._instances.get(self._registry_key) is self:\n                    del self._instances[self._registry_key]\n\n\nclass PoolConnectionProvider(_ConnectionProvider):\n    \"\"\"Pool fix; fiecare conexiune este folosita exclusiv de un worker.\"\"\"\n\n    def __init__(self, database: Path, *, pool_size: int = 4, timeout: float = 5.0,\n                 sqlite_timeout: float = 5.0):\n        if isinstance(pool_size, bool) or not isinstance(pool_size, int) or pool_size < 1:\n            raise ValueError(\"Capacitatea pool-ului trebuie sa fie un intreg pozitiv\")\n        super().__init__(database, timeout=timeout, sqlite_timeout=sqlite_timeout)\n        self.pool_size = pool_size\n        self._prepare(pool_size)\n",
+      "raw": {
+        "loc": 223,
+        "lloc": 175,
+        "sloc": 170,
+        "comments": 5,
+        "multi": 15,
+        "blank": 30,
+        "single_comments": 8
+      },
+      "classes": 5,
+      "functions": 18,
+      "cc_mean": 2.9444444444444446,
+      "cc_max": 12,
+      "maintainability_index": 43.80849197730675,
+      "mi_rank": "A",
+      "functions_detail": [
+        {
+          "name": "_timeout",
+          "line": 29,
+          "complexity": 5,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.query_count",
+          "line": 23,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.connection",
+          "line": 24,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.reset_metrics",
+          "line": 25,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.close",
+          "line": 26,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.__init__",
+          "line": 38,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.query_count",
+          "line": 54,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.reset_metrics",
+          "line": 58,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._trace",
+          "line": 67,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._connect",
+          "line": 78,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._prepare",
+          "line": 92,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._check_open",
+          "line": 104,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.connection",
+          "line": 109,
+          "complexity": 12,
+          "rank": "C"
+        },
+        {
+          "name": "_ConnectionProvider.close",
+          "line": 149,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "SingletonConnectionProvider.__new__",
+          "line": 184,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "SingletonConnectionProvider.__init__",
+          "line": 200,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "SingletonConnectionProvider.close",
+          "line": 205,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "PoolConnectionProvider.__init__",
+          "line": 217,
+          "complexity": 4,
+          "rank": "A"
+        }
+      ]
+    },
+    "monolith_join_effective": {
+      "kind": "effective_class",
+      "source": "class AntiPatternJoinCatalog:\n    def __init__(self, database: Path):\n        self.database = Path(database)\n        self.query_count = 0\n\n    def reset_metrics(self) -> None:\n        self.query_count = 0\n\n    def _trace(self, statement: str) -> None:\n        tokens = statement.strip().split()\n        if tokens and tokens[0].upper() not in {\"BEGIN\", \"COMMIT\", \"ROLLBACK\"}:\n            self.query_count += 1\n\n    @contextmanager\n    def _connection(self):\n        # Conexiune per operatie, constanta in toate variantele etapei 1.\n        connection = sqlite3.connect(f\"{self.database.resolve().as_uri()}?mode=rw\", uri=True)\n        connection.set_trace_callback(self._trace)\n        try:\n            with connection:\n                yield connection\n        finally:\n            connection.close()\n\n    def list_books(self) -> list[Book]:\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"ORDER BY b.id\"\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def search_books(self, title: str) -> list[Book]:\n        # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"WHERE instr(lower(b.title), lower(?)) > 0 \"\n                \"ORDER BY b.id\",\n                (title,),\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def search_by_author(self, name: str) -> list[Book]:\n        # Extensie M2 comuna ambelor monolite; N+1 ramane la listare.\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"WHERE instr(lower(a.name), lower(?)) > 0 \"\n                \"ORDER BY b.id\",\n                (name,),\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def get_book(self, book_id: int) -> Book | None:\n        with self._connection() as connection:\n            row = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                \"WHERE b.id = ?\",\n                (book_id,),\n            ).fetchone()\n        if row is None:\n            return None\n        return Book(row[0], row[1], row[2], bool(row[3]))\n\n    def borrow_book(self, book_id: int) -> None:\n        with self._connection() as connection:\n            cursor = connection.execute(\n                \"UPDATE books SET available = 0 WHERE id = ? AND available = 1\",\n                (book_id,),\n            )\n            if cursor.rowcount != 1:\n                raise CatalogError(\"Carte inexistenta sau deja imprumutata\")\n\n    def return_book(self, book_id: int) -> None:\n        with self._connection() as connection:\n            cursor = connection.execute(\n                \"UPDATE books SET available = 1 WHERE id = ? AND available = 0\",\n                (book_id,),\n            )\n            if cursor.rowcount != 1:\n                raise CatalogError(\"Carte inexistenta sau deja disponibila\")\n",
+      "raw": {
+        "loc": 86,
+        "lloc": 47,
+        "sloc": 74,
+        "comments": 3,
+        "multi": 0,
+        "blank": 9,
+        "single_comments": 3
+      },
+      "classes": 1,
+      "functions": 10,
+      "cc_mean": 1.8,
+      "cc_max": 3,
+      "maintainability_index": 59.74670963682472,
+      "mi_rank": "A",
+      "functions_detail": [
+        {
+          "name": "AntiPatternJoinCatalog.__init__",
+          "line": 2,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.reset_metrics",
+          "line": 6,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog._trace",
+          "line": 9,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog._connection",
+          "line": 15,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.list_books",
+          "line": 25,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.search_books",
+          "line": 34,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.search_by_author",
+          "line": 46,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.get_book",
+          "line": 58,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.borrow_book",
+          "line": 70,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "AntiPatternJoinCatalog.return_book",
+          "line": 79,
+          "complexity": 2,
+          "rank": "A"
+        }
+      ]
+    },
+    "repository_facade_core": {
+      "kind": "effective_classes",
+      "source": "class BookRepository:\n    def __init__(self, database: Path, *, provider: ConnectionProvider | None = None):\n        self.database = Path(database)\n        if provider is not None and provider.database.resolve() != self.database.resolve():\n            raise ValueError(\"Repository-ul si provider-ul trebuie sa foloseasca aceeasi baza\")\n        self.provider = provider if provider is not None else PerOperationProvider(self.database)\n        self._owns_provider = provider is None\n        self._closed = False\n        self._lock = Lock()\n\n    def _check_open(self) -> None:\n        if self._closed:\n            raise RuntimeError(\"Repository-ul este inchis\")\n\n    @property\n    def query_count(self) -> int:\n        with self._lock:\n            self._check_open()\n            return self.provider.query_count\n\n    def reset_metrics(self) -> None:\n        with self._lock:\n            self._check_open()\n            self.provider.reset_metrics()\n\n    def close(self) -> None:\n        with self._lock:\n            if self._closed:\n                return\n            if self._owns_provider:\n                self.provider.close()\n            self._closed = True\n\n    @contextmanager\n    def _connection(self):\n        with self._lock:\n            self._check_open()\n        with self.provider.connection() as connection:\n            yield connection\n\n    def _read(self, condition: str = \"\", parameters: tuple = ()) -> list[Book]:\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                + condition + \" ORDER BY b.id\",\n                parameters,\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def list_books(self) -> list[Book]:\n        return self._read()\n\n    def search_books(self, title: str) -> list[Book]:\n        # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.\n        return self._read(\"WHERE instr(lower(b.title), lower(?)) > 0\", (title,))\n\n    def search_by_author(self, name: str) -> list[Book]:\n        return self._read(\"WHERE instr(lower(a.name), lower(?)) > 0\", (name,))\n\n    def get_book(self, book_id: int) -> Book | None:\n        books = self._read(\"WHERE b.id = ?\", (book_id,))\n        return books[0] if books else None\n\n    def set_available(self, book_id: int, available: bool) -> bool:\n        \"\"\"Actualizare conditionata atomica; returneaza True daca exact un rand a fost modificat.\"\"\"\n        with self._connection() as connection:\n            cursor = connection.execute(\n                \"UPDATE books SET available = ? WHERE id = ? AND available = ?\",\n                (int(available), book_id, int(not available)),\n            )\n            return cursor.rowcount == 1\n\n\nclass LibraryService:\n    def __init__(self, database: Path, *, repository: Repository | None = None,\n                 provider: ConnectionProvider | None = None):\n        if repository is not None and provider is not None:\n            raise ValueError(\"Injecteaza un repository sau un provider, nu ambele\")\n        self.database = Path(database)\n        self.repository: Repository = (\n            repository if repository is not None else BookRepository(self.database, provider=provider)\n        )\n        # Repository-urile care imprumuta provider-ul nu il inchid independent.\n        self._resource = (_ProviderOwner(provider) if provider is not None\n                          else self.repository if repository is None else None)\n        self._condition = Condition()\n        self._active = 0\n        self._closing = False\n        self._closed = False\n\n    def _check_open(self) -> None:\n        if self._closed or self._closing:\n            raise RuntimeError(\"Serviciul bibliotecii este inchis\")\n\n    @contextmanager\n    def _operation(self):\n        # Lock-ul protejeaza ciclul de viata; SQL-ul ramane concurent in pool.\n        with self._condition:\n            self._check_open()\n            self._active += 1\n        try:\n            yield\n        finally:\n            with self._condition:\n                self._active -= 1\n                self._condition.notify_all()\n\n    def close(self) -> None:\n        with self._condition:\n            self._condition.wait_for(lambda: not self._closing)\n            if self._closed:\n                return\n            self._closing = True\n            try:\n                self._condition.wait_for(lambda: self._active == 0)\n                if self._resource is not None:\n                    self._resource.close()\n                self._closed = True\n            finally:\n                self._closing = False\n                self._condition.notify_all()\n\n    @property\n    def query_count(self) -> int:\n        with self._condition:\n            self._check_open()\n            return self.repository.query_count\n\n    def reset_metrics(self) -> None:\n        with self._condition:\n            self._check_open()\n            if self._active:\n                raise RuntimeError(\"Contoarele se reseteaza numai intre operatii/loturi\")\n            self.repository.reset_metrics()\n\n    def list_books(self) -> list[Book]:\n        with self._operation():\n            return self.repository.list_books()\n\n    def search_books(self, title: str) -> list[Book]:\n        with self._operation():\n            return self.repository.search_books(title)\n\n    def search_by_author(self, name: str) -> list[Book]:\n        with self._operation():\n            method = getattr(self.repository, \"search_by_author\", None)\n            if not callable(method):\n                raise NotImplementedError(\"Cautarea dupa autor nu este implementata de repository\")\n            return method(name)\n\n    def get_book(self, book_id: int) -> Book | None:\n        with self._operation():\n            return self.repository.get_book(book_id)\n\n    def borrow_book(self, book_id: int) -> None:\n        with self._operation():\n            if not self.repository.set_available(book_id, False):\n                raise CatalogError(\"Carte inexistenta sau deja imprumutata\")\n\n    def return_book(self, book_id: int) -> None:\n        with self._operation():\n            if not self.repository.set_available(book_id, True):\n                raise CatalogError(\"Carte inexistenta sau deja disponibila\")\n",
+      "raw": {
+        "loc": 164,
+        "lloc": 128,
+        "sloc": 136,
+        "comments": 3,
+        "multi": 0,
+        "blank": 24,
+        "single_comments": 4
+      },
+      "classes": 2,
+      "functions": 24,
+      "cc_mean": 1.875,
+      "cc_max": 6,
+      "maintainability_index": 38.898229391703595,
+      "mi_rank": "A",
+      "functions_detail": [
+        {
+          "name": "BookRepository.__init__",
+          "line": 2,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._check_open",
+          "line": 11,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.query_count",
+          "line": 16,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.reset_metrics",
+          "line": 21,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.close",
+          "line": 26,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._connection",
+          "line": 35,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._read",
+          "line": 41,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.list_books",
+          "line": 51,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.search_books",
+          "line": 54,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.search_by_author",
+          "line": 58,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.get_book",
+          "line": 61,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.set_available",
+          "line": 65,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.__init__",
+          "line": 76,
+          "complexity": 6,
+          "rank": "B"
+        },
+        {
+          "name": "LibraryService._check_open",
+          "line": 92,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService._operation",
+          "line": 97,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.close",
+          "line": 109,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.query_count",
+          "line": 125,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.reset_metrics",
+          "line": 130,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.list_books",
+          "line": 137,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.search_books",
+          "line": 141,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.search_by_author",
+          "line": 145,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.get_book",
+          "line": 152,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.borrow_book",
+          "line": 156,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.return_book",
+          "line": 161,
+          "complexity": 2,
+          "rank": "A"
+        }
+      ]
+    },
+    "layered_with_connection_infrastructure": {
+      "kind": "modules_combined",
+      "source": "\"\"\"Pattern-ul Repository pentru accesul la datele cartilor din SQLite.\n\nIzoleaza SQL-ul si maparea la Book. Provider-ul injectabil gestioneaza\nconexiunile si instrumentarea, fara schimbarea interogarilor intre politici.\n\"\"\"\n\nfrom contextlib import contextmanager\nfrom pathlib import Path\nfrom threading import Lock\nfrom typing import Protocol\n\nfrom catalog.contract import Book\nfrom pattern.connections import ConnectionProvider, PerOperationProvider\n\n\nclass Repository(Protocol):\n    \"\"\"Contractul comun pentru BookRepository si Proxy-ul cu cache (Persoana 4).\"\"\"\n\n    query_count: int\n\n    def reset_metrics(self) -> None: ...\n    def list_books(self) -> list[Book]: ...\n    def search_books(self, title: str) -> list[Book]: ...\n    def search_by_author(self, name: str) -> list[Book]: ...\n    def get_book(self, book_id: int) -> Book | None: ...\n    def set_available(self, book_id: int, available: bool) -> bool: ...\n\n\nclass BookRepository:\n    \"\"\"Repository SQLite: contine tot SQL-ul si maparea la Book, folosind JOIN.\"\"\"\n\n    def __init__(self, database: Path, *, provider: ConnectionProvider | None = None):\n        self.database = Path(database)\n        if provider is not None and provider.database.resolve() != self.database.resolve():\n            raise ValueError(\"Repository-ul si provider-ul trebuie sa foloseasca aceeasi baza\")\n        self.provider = provider if provider is not None else PerOperationProvider(self.database)\n        self._owns_provider = provider is None\n        self._closed = False\n        self._lock = Lock()\n\n    def _check_open(self) -> None:\n        if self._closed:\n            raise RuntimeError(\"Repository-ul este inchis\")\n\n    @property\n    def query_count(self) -> int:\n        with self._lock:\n            self._check_open()\n            return self.provider.query_count\n\n    def reset_metrics(self) -> None:\n        with self._lock:\n            self._check_open()\n            self.provider.reset_metrics()\n\n    def close(self) -> None:\n        with self._lock:\n            if self._closed:\n                return\n            if self._owns_provider:\n                self.provider.close()\n            self._closed = True\n\n    @contextmanager\n    def _connection(self):\n        with self._lock:\n            self._check_open()\n        with self.provider.connection() as connection:\n            yield connection\n\n    def _read(self, condition: str = \"\", parameters: tuple = ()) -> list[Book]:\n        with self._connection() as connection:\n            rows = connection.execute(\n                \"SELECT b.id, b.title, a.name, b.available \"\n                \"FROM books b JOIN authors a ON a.id = b.author_id \"\n                + condition + \" ORDER BY b.id\",\n                parameters,\n            ).fetchall()\n        return [Book(row[0], row[1], row[2], bool(row[3])) for row in rows]\n\n    def list_books(self) -> list[Book]:\n        return self._read()\n\n    def search_books(self, title: str) -> list[Book]:\n        # Subsir literal; % si _ nu sunt wildcard-uri. Ignora cazul doar pentru ASCII.\n        return self._read(\"WHERE instr(lower(b.title), lower(?)) > 0\", (title,))\n\n    def search_by_author(self, name: str) -> list[Book]:\n        return self._read(\"WHERE instr(lower(a.name), lower(?)) > 0\", (name,))\n\n    def get_book(self, book_id: int) -> Book | None:\n        books = self._read(\"WHERE b.id = ?\", (book_id,))\n        return books[0] if books else None\n\n    def set_available(self, book_id: int, available: bool) -> bool:\n        \"\"\"Actualizare conditionata atomica; returneaza True daca exact un rand a fost modificat.\"\"\"\n        with self._connection() as connection:\n            cursor = connection.execute(\n                \"UPDATE books SET available = ? WHERE id = ? AND available = ?\",\n                (int(available), book_id, int(not available)),\n            )\n            return cursor.rowcount == 1\n\n\n\"\"\"Pattern-ul Facade (LibraryService) peste nivelul Repository.\n\nRolul Facade in aceasta arhitectura:\n- Ofera clientilor (UI, teste, benchmark) interfata unica Catalog, ascunzand\n  implementarea accesului la date (BookRepository sau un Proxy cu cache).\n- Coordoneaza operatiile de domeniu (imprumut si returnare) si transforma\n  rezultatul actualizarilor conditionate din repository in exceptii de domeniu\n  (CatalogError), fara a contine instructiuni SQL.\n- Permite injectarea unui Repository alternativ (ex. Proxy-ul cu cache al\n  Persoanei 4) fara modificarea codului client.\n\nObservatie metodologica (etapa 1):\nIn absenta cache-ului sau a mai multor surse de date, serviciul deleaga citirile\ndirect catre un singur repository; costul acestei separari (indirestie suplimentara\nsi numar de clase) este masurat explicit fata de BaselineCatalog si AntiPatternJoinCatalog.\n\"\"\"\n\nfrom contextlib import contextmanager\nfrom pathlib import Path\nfrom threading import Condition, RLock\n\nfrom catalog.contract import Book, CatalogError\nfrom pattern.connections import ConnectionProvider, PoolConnectionProvider, SingletonConnectionProvider\nfrom pattern.repository import BookRepository, Repository\n\n\nclass _ProviderOwner:\n    \"\"\"Coordoneaza serviciile care detin aceeasi instanta Singleton.\"\"\"\n\n    _lock = RLock()\n    _owners: dict[ConnectionProvider, int] = {}\n\n    def __init__(self, provider: ConnectionProvider):\n        self.provider = provider\n        self._closed = False\n        with self._lock:\n            self._owners[provider] = self._owners.get(provider, 0) + 1\n\n    def close(self) -> None:\n        with self._lock:\n            if self._closed:\n                return\n            count = self._owners[self.provider]\n            if count == 1:\n                self.provider.close()\n                del self._owners[self.provider]\n            else:\n                self._owners[self.provider] = count - 1\n            self._closed = True\n\n\nclass LibraryService:\n    \"\"\"Facade care coordoneaza operatiile catalogului fara a contine SQL.\"\"\"\n\n    def __init__(self, database: Path, *, repository: Repository | None = None,\n                 provider: ConnectionProvider | None = None):\n        if repository is not None and provider is not None:\n            raise ValueError(\"Injecteaza un repository sau un provider, nu ambele\")\n        self.database = Path(database)\n        self.repository: Repository = (\n            repository if repository is not None else BookRepository(self.database, provider=provider)\n        )\n        # Repository-urile care imprumuta provider-ul nu il inchid independent.\n        self._resource = (_ProviderOwner(provider) if provider is not None\n                          else self.repository if repository is None else None)\n        self._condition = Condition()\n        self._active = 0\n        self._closing = False\n        self._closed = False\n\n    def _check_open(self) -> None:\n        if self._closed or self._closing:\n            raise RuntimeError(\"Serviciul bibliotecii este inchis\")\n\n    @contextmanager\n    def _operation(self):\n        # Lock-ul protejeaza ciclul de viata; SQL-ul ramane concurent in pool.\n        with self._condition:\n            self._check_open()\n            self._active += 1\n        try:\n            yield\n        finally:\n            with self._condition:\n                self._active -= 1\n                self._condition.notify_all()\n\n    def close(self) -> None:\n        with self._condition:\n            self._condition.wait_for(lambda: not self._closing)\n            if self._closed:\n                return\n            self._closing = True\n            try:\n                self._condition.wait_for(lambda: self._active == 0)\n                if self._resource is not None:\n                    self._resource.close()\n                self._closed = True\n            finally:\n                self._closing = False\n                self._condition.notify_all()\n\n    @property\n    def query_count(self) -> int:\n        with self._condition:\n            self._check_open()\n            return self.repository.query_count\n\n    def reset_metrics(self) -> None:\n        with self._condition:\n            self._check_open()\n            if self._active:\n                raise RuntimeError(\"Contoarele se reseteaza numai intre operatii/loturi\")\n            self.repository.reset_metrics()\n\n    def list_books(self) -> list[Book]:\n        with self._operation():\n            return self.repository.list_books()\n\n    def search_books(self, title: str) -> list[Book]:\n        with self._operation():\n            return self.repository.search_books(title)\n\n    def search_by_author(self, name: str) -> list[Book]:\n        with self._operation():\n            method = getattr(self.repository, \"search_by_author\", None)\n            if not callable(method):\n                raise NotImplementedError(\"Cautarea dupa autor nu este implementata de repository\")\n            return method(name)\n\n    def get_book(self, book_id: int) -> Book | None:\n        with self._operation():\n            return self.repository.get_book(book_id)\n\n    def borrow_book(self, book_id: int) -> None:\n        with self._operation():\n            if not self.repository.set_available(book_id, False):\n                raise CatalogError(\"Carte inexistenta sau deja imprumutata\")\n\n    def return_book(self, book_id: int) -> None:\n        with self._operation():\n            if not self.repository.set_available(book_id, True):\n                raise CatalogError(\"Carte inexistenta sau deja disponibila\")\n\n\ndef create_singleton_service(database: Path) -> LibraryService:\n    # Constructia si retinerea sunt atomice fata de ultimul close().\n    with _ProviderOwner._lock:\n        provider = SingletonConnectionProvider(database)\n        try:\n            return LibraryService(database, provider=provider)\n        except BaseException:\n            if provider not in _ProviderOwner._owners:\n                provider.close()\n            raise\n\n\ndef create_pool_service(database: Path, *, pool_size: int = 4) -> LibraryService:\n    provider = PoolConnectionProvider(database, pool_size=pool_size)\n    try:\n        return LibraryService(database, provider=provider)\n    except BaseException:\n        provider.close()\n        raise\n\n\n\"\"\"Mecanisme SQLite M2: aceleasi tranzactii, politici diferite de reutilizare.\n\nConexiunea este imprumutata exclusiv pana la iesirea din context (inclusiv\ncommit/rollback). Clientul nu o inchide si nu o pastreaza in afara contextului.\nProvider-ul este detinut si inchis de serviciu, dupa terminarea workerilor.\n\"\"\"\n\nfrom collections import deque\nfrom contextlib import contextmanager\nimport math\nfrom pathlib import Path\nimport re\nimport sqlite3\nfrom threading import Condition, Lock, local\nfrom time import monotonic\nfrom typing import ContextManager, Iterator, Protocol\n\n\nclass ConnectionProvider(Protocol):\n    database: Path\n\n    @property\n    def query_count(self) -> int: ...\n    def connection(self, *, timeout: float | None = None) -> ContextManager[sqlite3.Connection]: ...\n    def reset_metrics(self) -> None: ...\n    def close(self) -> None: ...\n\n\ndef _timeout(value: float) -> float:\n    if isinstance(value, bool) or not isinstance(value, (int, float)):\n        raise ValueError(\"Timeout-ul trebuie sa fie un numar finit nenegativ\")\n    if not math.isfinite(value) or value < 0:\n        raise ValueError(\"Timeout-ul trebuie sa fie un numar finit nenegativ\")\n    return float(value)\n\n\nclass _ConnectionProvider:\n    def __init__(self, database: Path, *, timeout: float = 5.0,\n                 sqlite_timeout: float = 5.0):\n        self.database = Path(database).resolve()\n        self.timeout = _timeout(timeout)\n        self.sqlite_timeout = _timeout(sqlite_timeout)\n        self._condition = Condition()\n        self._metrics_lock = Lock()\n        self._local = local()\n        self._query_count = 0\n        self._active = 0\n        self._closing = False\n        self._closed = False\n        self._persistent = False\n        self._available: deque[sqlite3.Connection] = deque()\n\n    @property\n    def query_count(self) -> int:\n        with self._metrics_lock:\n            return self._query_count\n\n    def reset_metrics(self) -> None:\n        # Resetarea este permisa numai intre operatii/loturi, fara a schimba datele.\n        with self._condition:\n            self._check_open()\n            if self._active:\n                raise RuntimeError(\"Contoarele se reseteaza numai intre operatii/loturi\")\n            with self._metrics_lock:\n                self._query_count = 0\n\n    def _trace(self, statement: str) -> None:\n        # Comentariile SQL pot preceda inclusiv instructiunile de tranzactie.\n        statement = re.sub(r\"\\A(?:\\s+|--[^\\n]*(?:\\n|$)|/\\*.*?\\*/)*\", \"\",\n                           statement, flags=re.DOTALL)\n        tokens = statement.split(None, 1)\n        if tokens and tokens[0].upper() not in {\n            \"BEGIN\", \"COMMIT\", \"END\", \"ROLLBACK\", \"SAVEPOINT\", \"RELEASE\",\n        }:\n            with self._metrics_lock:\n                self._query_count += 1\n\n    def _connect(self) -> sqlite3.Connection:\n        # mode=rw evita crearea accidentala a unei baze goale la o cale gresita.\n        connection = sqlite3.connect(\n            f\"{self.database.as_uri()}?mode=rw\", uri=True,\n            timeout=self.sqlite_timeout, check_same_thread=False,\n        )\n        try:\n            connection.execute(\"PRAGMA foreign_keys = ON\")\n            connection.set_trace_callback(self._trace)\n        except BaseException:\n            connection.close()\n            raise\n        return connection\n\n    def _prepare(self, capacity: int) -> None:\n        self._persistent = True\n        try:\n            for _ in range(capacity):\n                self._available.append(self._connect())\n        except BaseException:\n            for connection in self._available:\n                connection.close()\n            self._available.clear()\n            self._closed = True\n            raise\n\n    def _check_open(self) -> None:\n        if self._closed or self._closing:\n            raise RuntimeError(\"Provider-ul de conexiuni este inchis\")\n\n    @contextmanager\n    def connection(self, *, timeout: float | None = None) -> Iterator[sqlite3.Connection]:\n        \"\"\"Achizitie limitata de timeout; separat de asteptarea lock-ului SQLite.\n\n        TimeoutError indica lipsa unei conexiuni libere; sqlite3.OperationalError\n        poate indica blocarea bazei. Contexturile imbricate in acelasi fir sunt\n        respinse pentru a evita deadlock-ul unei tranzactii cu ea insasi.\n        \"\"\"\n        if getattr(self._local, \"active\", False):\n            raise RuntimeError(\"Contexturile de conexiune nu pot fi imbricate in acelasi fir\")\n        wait_timeout = self.timeout if timeout is None else _timeout(timeout)\n        deadline = monotonic() + wait_timeout\n        with self._condition:\n            self._check_open()\n            while self._persistent and not self._available:\n                remaining = deadline - monotonic()\n                if remaining <= 0:\n                    raise TimeoutError(\"Nu exista o conexiune disponibila in timpul alocat\")\n                self._condition.wait(remaining)\n                self._check_open()\n            connection = self._available.popleft() if self._persistent else None\n            self._active += 1\n        self._local.active = True\n        try:\n            if connection is None:\n                connection = self._connect()\n            # sqlite3 face rollback si daca esueaza commit-ul (ex. FK amanata).\n            with connection:\n                yield connection\n        finally:\n            try:\n                if connection is not None and not self._persistent:\n                    connection.close()\n            finally:\n                with self._condition:\n                    if connection is not None and self._persistent:\n                        self._available.append(connection)\n                    self._active -= 1\n                    self._local.active = False\n                    self._condition.notify_all()\n\n    def close(self) -> None:\n        \"\"\"Opreste achizitiile, asteapta tranzactiile active si inchide resursele.\"\"\"\n        if getattr(self._local, \"active\", False):\n            raise RuntimeError(\"close() se apeleaza dupa iesirea din contextul conexiunii\")\n        with self._condition:\n            self._condition.wait_for(lambda: not self._closing)\n            if self._closed:\n                return\n            self._closing = True\n            self._condition.notify_all()\n            try:\n                self._condition.wait_for(lambda: self._active == 0)\n                while self._available:\n                    self._available.popleft().close()\n                self._closed = True\n            finally:\n                self._closing = False\n                self._condition.notify_all()\n\n\nclass PerOperationProvider(_ConnectionProvider):\n    \"\"\"O conexiune noua per context; inchisa dupa commit/rollback.\"\"\"\n\n\nclass SingletonConnectionProvider(_ConnectionProvider):\n    \"\"\"O instanta si o conexiune per cale canonica si configuratie.\n\n    Apelurile constructorului cu aceeasi cheie impart resursa si contoarele;\n    un singur proprietar coordoneaza close(). Nu este un singleton global\n    pentru baze diferite si nici intre procese.\n    \"\"\"\n\n    _instances: dict[tuple, \"SingletonConnectionProvider\"] = {}\n    _registry_lock = Lock()\n\n    def __new__(cls, database: Path, *, timeout: float = 5.0,\n                sqlite_timeout: float = 5.0):\n        key = (cls, Path(database).resolve(), _timeout(timeout), _timeout(sqlite_timeout))\n        with cls._registry_lock:\n            instance = cls._instances.get(key)\n            if instance is not None and not instance._closed:\n                if instance._closing:\n                    raise RuntimeError(\"Singleton-ul este in curs de inchidere\")\n                return instance\n            instance = super().__new__(cls)\n            _ConnectionProvider.__init__(instance, key[1], timeout=key[2], sqlite_timeout=key[3])\n            instance._prepare(1)\n            instance._registry_key = key\n            cls._instances[key] = instance\n            return instance\n\n    def __init__(self, database: Path, *, timeout: float = 5.0,\n                 sqlite_timeout: float = 5.0):\n        # Initializarea are loc o singura data, sub lock-ul registrului.\n        pass\n\n    def close(self) -> None:\n        try:\n            super().close()\n        finally:\n            with self._registry_lock:\n                if self._closed and self._instances.get(self._registry_key) is self:\n                    del self._instances[self._registry_key]\n\n\nclass PoolConnectionProvider(_ConnectionProvider):\n    \"\"\"Pool fix; fiecare conexiune este folosita exclusiv de un worker.\"\"\"\n\n    def __init__(self, database: Path, *, pool_size: int = 4, timeout: float = 5.0,\n                 sqlite_timeout: float = 5.0):\n        if isinstance(pool_size, bool) or not isinstance(pool_size, int) or pool_size < 1:\n            raise ValueError(\"Capacitatea pool-ului trebuie sa fie un intreg pozitiv\")\n        super().__init__(database, timeout=timeout, sqlite_timeout=sqlite_timeout)\n        self.pool_size = pool_size\n        self._prepare(pool_size)\n",
+      "raw": {
+        "loc": 493,
+        "lloc": 372,
+        "sloc": 361,
+        "comments": 9,
+        "multi": 33,
+        "blank": 82,
+        "single_comments": 17
+      },
+      "classes": 9,
+      "functions": 52,
+      "cc_mean": 2.173076923076923,
+      "cc_max": 12,
+      "maintainability_index": 26.63528492689373,
+      "mi_rank": "A",
+      "functions_detail": [
+        {
+          "name": "create_singleton_service",
+          "line": 250,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "create_pool_service",
+          "line": 262,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "_timeout",
+          "line": 299,
+          "complexity": 5,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.reset_metrics",
+          "line": 21,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.list_books",
+          "line": 22,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.search_books",
+          "line": 23,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.search_by_author",
+          "line": 24,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.get_book",
+          "line": 25,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "Repository.set_available",
+          "line": 26,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.__init__",
+          "line": 32,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._check_open",
+          "line": 41,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.query_count",
+          "line": 46,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.reset_metrics",
+          "line": 51,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.close",
+          "line": 56,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._connection",
+          "line": 65,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository._read",
+          "line": 71,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.list_books",
+          "line": 81,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.search_books",
+          "line": 84,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.search_by_author",
+          "line": 88,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.get_book",
+          "line": 91,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "BookRepository.set_available",
+          "line": 95,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ProviderOwner.__init__",
+          "line": 137,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ProviderOwner.close",
+          "line": 143,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.__init__",
+          "line": 159,
+          "complexity": 6,
+          "rank": "B"
+        },
+        {
+          "name": "LibraryService._check_open",
+          "line": 175,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService._operation",
+          "line": 180,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.close",
+          "line": 192,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.query_count",
+          "line": 208,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.reset_metrics",
+          "line": 213,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.list_books",
+          "line": 220,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.search_books",
+          "line": 224,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.search_by_author",
+          "line": 228,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.get_book",
+          "line": 235,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.borrow_book",
+          "line": 239,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "LibraryService.return_book",
+          "line": 244,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.query_count",
+          "line": 293,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.connection",
+          "line": 294,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.reset_metrics",
+          "line": 295,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "ConnectionProvider.close",
+          "line": 296,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.__init__",
+          "line": 308,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.query_count",
+          "line": 324,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.reset_metrics",
+          "line": 328,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._trace",
+          "line": 337,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._connect",
+          "line": 348,
+          "complexity": 2,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._prepare",
+          "line": 362,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider._check_open",
+          "line": 374,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "_ConnectionProvider.connection",
+          "line": 379,
+          "complexity": 12,
+          "rank": "C"
+        },
+        {
+          "name": "_ConnectionProvider.close",
+          "line": 419,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "SingletonConnectionProvider.__new__",
+          "line": 454,
+          "complexity": 4,
+          "rank": "A"
+        },
+        {
+          "name": "SingletonConnectionProvider.__init__",
+          "line": 470,
+          "complexity": 1,
+          "rank": "A"
+        },
+        {
+          "name": "SingletonConnectionProvider.close",
+          "line": 475,
+          "complexity": 3,
+          "rank": "A"
+        },
+        {
+          "name": "PoolConnectionProvider.__init__",
+          "line": 487,
+          "complexity": 4,
+          "rank": "A"
+        }
+      ]
+    }
+  }
+}

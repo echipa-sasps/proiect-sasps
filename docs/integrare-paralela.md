@@ -5,11 +5,13 @@ poate implementa laboratorul și testele acum; colegii furnizează componente
 compatibile cu aceeași interfață. **Registrul și adaptoarele Dianei sunt acum
 implementate. Provider-ele persoanei 2 și căutarea în monolite sunt acum
 implementate. Constructorii serviciilor Singleton/Pool, integrarea în Repository
-și căutarea după autor pe straturi sunt implementate de partea persoanei 3;
-extensiile Proxy-ului și evaluarea comună rămân la persoana 4.** Vezi și
+și căutarea după autor pe straturi sunt implementate de partea persoanei 3.
+Proxy-ul, API-ul cache-ului și evaluarea comună sunt implementate în partea
+persoanei 4.** Vezi și
 [verificarea persoanei 2](verificare-raluca-m2.md) și
 [verificarea persoanei 3](verificare-stefan-m2.md). Starea părții Dianei este în
 [ghidul Dianei](verificare-diana-m2.md). Aceste API-uri nu existau în M1.
+Rularea comună și analiza sunt descrise în [ghidul persoanei 4](verificare-giulia-m2.md).
 
 ## 1. Identificatorii variantelor
 
